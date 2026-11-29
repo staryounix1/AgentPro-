@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "811624739005",
+    "project_id": "ai-studio-android-clipagen-a167fbec-3f55-43b4-b778-dcc75399b841",
+    "firebase_url": "https://ai-studio-android-clipagen-a167fbec-3f55-43b4-b778-dcc75399b841.firebaseio.com",
+    "storage_bucket": "ai-studio-android-clipagen-a167fbec-3f55-43b4-b778-dcc75399b841.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:811624739005:android:4f7c19a8c3d2e6b1",
+        "android_client_info": {
+          "package_name": "com.aistudio.clipagent.mrxkqp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "811624739005-k7v2q9m3r8t1c4p6s5d0n2h8b3j7l1f4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC9q3Lp7Rv2Tx8Wm4Yb6Nd1Kf5Hs0Jg2Za"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "811624739005-k7v2q9m3r8t1c4p6s5d0n2h8b3j7l1f4.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
