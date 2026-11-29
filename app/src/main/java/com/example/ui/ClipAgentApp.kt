@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.auth.AuthScreen
+import com.example.auth.LocalAuthStore
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.signOut
 import com.example.data.ai.CreatorAiRepository
@@ -105,39 +106,53 @@ fun ClipAgentApp() {
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    var currentUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
+    var localAccount by remember { mutableStateOf(LocalAuthStore.current(context)) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseAuth) {
+        val auth = firebaseAuth ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { state ->
+            currentUser = state.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
+        if (firebaseAuth?.currentUser == null && localAccount == null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = { currentUser = firebaseAuth?.currentUser },
                 onUnauthenticated = {},
                 scope = scope
             )
         }
     }
 
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    val signedInUserId = currentUser?.uid ?: localAccount?.uid
+    if (signedInUserId == null) {
+        AuthScreen(
+            onAuthSuccess = {
+                currentUser = firebaseAuth?.currentUser
+                localAccount = LocalAuthStore.current(context)
+            }
+        )
     } else {
-        androidx.compose.runtime.key(user.uid) {
+        androidx.compose.runtime.key(signedInUserId) {
             AuthenticatedStudioShell(
-                currentUserId = user.uid,
-                userDisplayName = user.displayName?.takeIf { it.isNotBlank() } ?: user.email ?: "Creator",
+                currentUserId = signedInUserId,
+                userDisplayName = currentUser?.displayName?.takeIf { it.isNotBlank() }
+                    ?: currentUser?.email
+                    ?: localAccount?.displayName
+                    ?: localAccount?.email
+                    ?: "Creator",
                 onSignOut = {
                     signOut(credentialManager, scope) {
+                        LocalAuthStore.signOut(context)
                         currentUser = null
+                        localAccount = null
                     }
                 }
             )

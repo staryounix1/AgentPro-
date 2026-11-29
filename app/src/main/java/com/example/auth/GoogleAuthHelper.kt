@@ -298,7 +298,24 @@ fun AuthScreen(
             isEmailLoading = false
             result.fold(
                 onSuccess = { onAuthSuccess() },
-                onFailure = { err -> errorMessage = err.message ?: "Authentication failed." }
+                onFailure = { err ->
+                    val message = err.message ?: "Authentication failed."
+                    if (isFirebaseConfigurationError(message)) {
+                        val localResult = if (isCreateAccountMode) {
+                            LocalAuthStore.signUp(context, trimmedEmail, passwordInput, displayName)
+                        } else {
+                            LocalAuthStore.signIn(context, trimmedEmail, passwordInput)
+                        }
+                        localResult.fold(
+                            onSuccess = { onAuthSuccess() },
+                            onFailure = { localErr ->
+                                errorMessage = localErr.message ?: message
+                            }
+                        )
+                    } else {
+                        errorMessage = message
+                    }
+                }
             )
         }
     }
