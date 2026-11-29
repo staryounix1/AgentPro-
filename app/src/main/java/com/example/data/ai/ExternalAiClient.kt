@@ -252,6 +252,112 @@ class ExternalAiClient {
         }
     }
 
+    suspend fun fetchModels(config: StepProviderConfig): Result<List<String>> = withContext(Dispatchers.IO) {
+        try {
+            if (config.provider == AiProvider.BUILTIN_FIREBASE) {
+                return@withContext Result.success(
+                    listOf(config.provider.defaultTextModel, config.provider.defaultImageModel)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                )
+            }
+            if (config.apiKey.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("Enter an API key first."))
+            }
+            val key = config.apiKey.trim()
+            val models = when (config.provider) {
+                AiProvider.OPENAI -> fetchOpenAiStyleModels(
+                    url = "https://api.openai.com/v1/models",
+                    apiKey = key,
+                    label = "OpenAI"
+                )
+
+                AiProvider.GROQ -> fetchOpenAiStyleModels(
+                    url = "https://api.groq.com/openai/v1/models",
+                    apiKey = key,
+                    label = "Groq"
+                )
+
+                AiProvider.OPENROUTER -> fetchOpenAiStyleModels(
+                    url = "https://openrouter.ai/api/v1/models",
+                    apiKey = key,
+                    label = "OpenRouter"
+                )
+
+                AiProvider.CUSTOM_OPENAI -> {
+                    val base = validateHttpsBaseUrl(config.customBaseUrl).trimEnd('/')
+                    fetchOpenAiStyleModels(url = "$base/models", apiKey = key, label = "Custom API")
+                }
+
+                AiProvider.ANTHROPIC -> {
+                    val json = getJson(
+                        url = "https://api.anthropic.com/v1/models?limit=100",
+                        headers = mapOf(
+                            "x-api-key" to key,
+                            "anthropic-version" to "2023-06-01"
+                        )
+                    )
+                    readIdList(json, "data", "id")
+                }
+
+                AiProvider.GEMINI_API -> {
+                    val json = getJson(
+                        url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+                        headers = mapOf("x-goog-api-key" to key)
+                    )
+                    val arr = json.optJSONArray("models") ?: JSONArray()
+                    (0 until arr.length()).mapNotNull { i ->
+                        val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                        val name = obj.optString("name").removePrefix("models/")
+                        val methods = obj.optJSONArray("supportedGenerationMethods")
+                        val supportsGenerate = methods == null ||
+                            (0 until methods.length()).any { methods.optString(it) == "generateContent" }
+                        name.takeIf { it.isNotBlank() && supportsGenerate }
+                    }
+                }
+
+                AiProvider.BUILTIN_FIREBASE -> emptyList()
+            }.distinct().sorted()
+
+            if (models.isEmpty()) {
+                Result.failure(IllegalStateException("No models returned by ${config.provider.shortBadge}."))
+            } else {
+                Result.success(models)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun fetchOpenAiStyleModels(url: String, apiKey: String, label: String): List<String> {
+        val json = getJson(url = url, headers = mapOf("Authorization" to "Bearer $apiKey"), label = label)
+        return readIdList(json, "data", "id")
+    }
+
+    private fun readIdList(json: JSONObject, arrayKey: String, idKey: String): List<String> {
+        val arr = json.optJSONArray(arrayKey) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            arr.optJSONObject(i)?.optString(idKey)?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    private fun getJson(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        label: String = "Provider"
+    ): JSONObject {
+        val builder = Request.Builder().url(url).get()
+        headers.forEach { (name, value) -> builder.addHeader(name, value) }
+        client.newCall(builder.build()).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(parseErrorMessage(label, response.code, body))
+            }
+            return JSONObject(body)
+        }
+    }
+
     private fun callOpenAiCompatible(
         endpointUrl: String,
         apiKey: String,

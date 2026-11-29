@@ -141,3 +141,30 @@ data class ContentIdea(
     val whyItWorks: String,
     val estimatedDuration: String
 )
+
+/** Recognises the provider from an API key prefix so the app can configure itself. */
+fun detectProviderFromApiKey(apiKey: String): AiProvider? {
+    val key = apiKey.trim()
+    if (key.length < 20 || key.any { it.isWhitespace() }) return null
+    return when {
+        key.startsWith("sk-ant-") -> AiProvider.ANTHROPIC
+        key.startsWith("sk-or-v1-") -> AiProvider.OPENROUTER
+        key.startsWith("gsk_") -> AiProvider.GROQ
+        key.startsWith("AIza") -> AiProvider.GEMINI_API
+        key.startsWith("sk-proj-") || key.startsWith("sk-svcacct-") || key.startsWith("sk-") ->
+            AiProvider.OPENAI
+        else -> null
+    }
+}
+
+/** Picks a sensible default model out of a fetched list for the given provider. */
+fun pickPreferredModel(models: List<String>, provider: AiProvider, step: AiWorkflowStep): String? {
+    if (models.isEmpty()) return null
+    val preferred = provider.defaultModelFor(step)
+    if (models.any { it == preferred }) return preferred
+    val hints = listOf("flash", "mini", "sonnet", "gpt-4", "claude-3", "gemini")
+    hints.forEach { hint ->
+        models.firstOrNull { it.contains(hint, ignoreCase = true) }?.let { return it }
+    }
+    return models.first()
+}

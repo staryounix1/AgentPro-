@@ -24,6 +24,13 @@ sealed interface StepTestStatus {
     data class Error(val message: String) : StepTestStatus
 }
 
+sealed interface ModelListStatus {
+    data object Idle : ModelListStatus
+    data object Loading : ModelListStatus
+    data class Success(val models: List<String>) : ModelListStatus
+    data class Error(val message: String) : ModelListStatus
+}
+
 class AiSettingsViewModel(
     private val settingsStore: AiSettingsStore,
     private val externalClient: ExternalAiClient = ExternalAiClient()
@@ -33,6 +40,33 @@ class AiSettingsViewModel(
 
     private val _testStatuses = MutableStateFlow<Map<AiWorkflowStep, StepTestStatus>>(emptyMap())
     val testStatuses: StateFlow<Map<AiWorkflowStep, StepTestStatus>> = _testStatuses.asStateFlow()
+
+    private val _modelStatuses = MutableStateFlow<Map<AiWorkflowStep, ModelListStatus>>(emptyMap())
+    val modelStatuses: StateFlow<Map<AiWorkflowStep, ModelListStatus>> = _modelStatuses.asStateFlow()
+
+    fun fetchModels(config: StepProviderConfig) {
+        viewModelScope.launch {
+            _modelStatuses.update { it + (config.step to ModelListStatus.Loading) }
+            try {
+                externalClient.fetchModels(config).fold(
+                    onSuccess = { models ->
+                        _modelStatuses.update { it + (config.step to ModelListStatus.Success(models)) }
+                    },
+                    onFailure = { err ->
+                        _modelStatuses.update {
+                            it + (config.step to ModelListStatus.Error(err.localizedMessage ?: "Could not load models"))
+                        }
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _modelStatuses.update {
+                    it + (config.step to ModelListStatus.Error(e.localizedMessage ?: "Could not load models"))
+                }
+            }
+        }
+    }
 
     fun saveStepConfig(config: StepProviderConfig) {
         settingsStore.updateStepConfig(config)

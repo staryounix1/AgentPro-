@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -64,7 +65,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.settings.AiProvider
 import com.example.data.settings.AiWorkflowStep
 import com.example.data.settings.StepProviderConfig
+import com.example.data.settings.detectProviderFromApiKey
+import com.example.data.settings.pickPreferredModel
 import com.example.ui.viewmodel.AiSettingsViewModel
+import com.example.ui.viewmodel.ModelListStatus
 import com.example.ui.viewmodel.StepTestStatus
 
 @Composable
@@ -75,6 +79,7 @@ fun AiSettingsScreen(
 ) {
     val configs by viewModel.configs.collectAsStateWithLifecycle()
     val testStatuses by viewModel.testStatuses.collectAsStateWithLifecycle()
+    val modelStatuses by viewModel.modelStatuses.collectAsStateWithLifecycle()
 
     var expandedStep by rememberSaveable {
         mutableStateOf<AiWorkflowStep?>(initialExpandedStep ?: AiWorkflowStep.IDEA_GEN)
@@ -184,6 +189,7 @@ fun AiSettingsScreen(
                     step = step,
                     savedConfig = cfg,
                     testStatus = testStatus,
+                    modelStatus = modelStatuses[step] ?: ModelListStatus.Idle,
                     isExpanded = expandedStep == step,
                     onToggleExpand = {
                         expandedStep = if (expandedStep == step) null else step
@@ -193,6 +199,7 @@ fun AiSettingsScreen(
                         onNotify("${step.title} saved (${updated.provider.shortBadge}).")
                     },
                     onTest = { updated -> viewModel.testStep(updated) },
+                    onFetchModels = { updated -> viewModel.fetchModels(updated) },
                     onReset = {
                         viewModel.resetStep(step)
                         onNotify("${step.title} reset to Built-in AI.")
@@ -291,10 +298,12 @@ private fun StepApiConfigCard(
     step: AiWorkflowStep,
     savedConfig: StepProviderConfig,
     testStatus: StepTestStatus,
+    modelStatus: ModelListStatus,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onSave: (StepProviderConfig) -> Unit,
     onTest: (StepProviderConfig) -> Unit,
+    onFetchModels: (StepProviderConfig) -> Unit,
     onReset: () -> Unit
 ) {
     val compatibleProviders = remember(step) {
@@ -310,6 +319,51 @@ private fun StepApiConfigCard(
     var draftModel by remember(savedConfig) { mutableStateOf(savedConfig.modelId) }
     var draftBaseUrl by remember(savedConfig) { mutableStateOf(savedConfig.customBaseUrl) }
     var showKey by remember { mutableStateOf(false) }
+
+    val detectedProvider = detectProviderFromApiKey(draftKey)
+    var autoFetchedKey by remember(savedConfig) { mutableStateOf<String?>(null) }
+    var autoSavedKey by remember(savedConfig) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(draftKey) {
+        val detected = detectedProvider
+        if (detected == null || draftKey == autoFetchedKey) return@LaunchedEffect
+        kotlinx.coroutines.delay(800)
+        if (detected != draftProvider) draftProvider = detected
+        autoFetchedKey = draftKey
+        onFetchModels(
+            StepProviderConfig(
+                step = step,
+                provider = detected,
+                apiKey = draftKey.trim(),
+                modelId = draftModel,
+                customBaseUrl = draftBaseUrl
+            )
+        )
+    }
+
+    LaunchedEffect(modelStatus) {
+        if (modelStatus is ModelListStatus.Success && draftKey.isNotBlank() && draftKey == autoFetchedKey) {
+            val provider = detectedProvider ?: draftProvider
+            val chosen = if (draftModel.isNotBlank() && draftModel in modelStatus.models) {
+                draftModel
+            } else {
+                pickPreferredModel(modelStatus.models, provider, step) ?: draftModel
+            }
+            draftModel = chosen
+            if (autoSavedKey != draftKey) {
+                autoSavedKey = draftKey
+                onSave(
+                    StepProviderConfig(
+                        step = step,
+                        provider = provider,
+                        apiKey = draftKey.trim(),
+                        modelId = chosen,
+                        customBaseUrl = draftBaseUrl
+                    )
+                )
+            }
+        }
+    }
 
     val isCustomActive = savedConfig.isCustomConfigured
     val borderColor = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
@@ -559,6 +613,57 @@ private fun StepApiConfigCard(
                         IconButton(onClick = onReset) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Reset step to built-in")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = { onFetchModels(pendingConfig) },
+                        enabled = modelStatus !is ModelListStatus.Loading &&
+                            (!draftProvider.requiresApiKey || draftKey.isNotBlank()),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("fetch_models_${step.name}")
+                    ) {
+                        if (modelStatus is ModelListStatus.Loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Loading models...")
+                        } else {
+                            Icon(Icons.Rounded.List, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Fetch Available Models")
+                        }
+                    }
+
+                    when (modelStatus) {
+                        is ModelListStatus.Success -> {
+                            Text(
+                                text = "${modelStatus.models.size} models found on ${draftProvider.shortBadge} — tap one to use it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                modelStatus.models.take(60).forEach { model ->
+                                    FilterChip(
+                                        selected = draftModel == model,
+                                        onClick = { draftModel = model },
+                                        label = { Text(model, maxLines = 1) }
+                                    )
+                                }
+                            }
+                        }
+                        is ModelListStatus.Error -> {
+                            Text(
+                                text = modelStatus.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        ModelListStatus.Loading, ModelListStatus.Idle -> Unit
                     }
                 }
             }
