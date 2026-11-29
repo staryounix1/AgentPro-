@@ -13,6 +13,7 @@ import com.example.data.model.ChecklistStep
 import com.example.data.model.ContentProject
 import com.example.data.model.ProjectStatus
 import com.example.data.repository.ContentRepository
+import com.example.data.settings.ContentCategory
 import com.example.data.settings.ContentIdea
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -155,8 +156,8 @@ class StudioViewModel(
 
     fun generateAndSavePack(
         topic: String,
+        category: ContentCategory,
         platform: String,
-        tone: String,
         targetDuration: String,
         language: String,
         onCreated: (String) -> Unit
@@ -167,19 +168,21 @@ class StudioViewModel(
             return
         }
         viewModelScope.launch {
-            _aiTaskState.value = AiTaskState.Loading("Building hooks, script, shot list & montage plan...")
+            _aiTaskState.value = AiTaskState.Loading(
+                "Running ${category.shortLabel} (${category.arabicLabel}) Mega-Prompt..."
+            )
             try {
                 val pack = aiRepository.generateFullContentPack(
                     topic = cleanTopic,
+                    category = category,
                     platform = platform,
-                    tone = tone,
                     targetDuration = targetDuration,
                     language = language
                 )
                 val saveResult = repository.createProjectFromPack(
                     topic = cleanTopic,
                     platform = platform,
-                    tone = tone,
+                    tone = category.name,
                     targetDuration = targetDuration,
                     language = language,
                     pack = pack

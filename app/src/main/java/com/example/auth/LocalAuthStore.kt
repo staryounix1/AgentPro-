@@ -2,7 +2,10 @@ package com.example.auth
 
 import android.content.Context
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 data class LocalAccount(
     val uid: String,
@@ -21,6 +24,10 @@ object LocalAuthStore {
     private const val KEY_SESSION = "session_email"
     private const val ACCOUNT_PREFIX = "account_"
     private const val SEP = "\u0001"
+    private const val PBKDF2_ITERATIONS = 10_000
+    private const val PBKDF2_KEY_BITS = 256
+
+    private val secureRandom = SecureRandom()
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -50,7 +57,7 @@ object LocalAuthStore {
                 IllegalStateException("An account with this email already exists on this device. Try signing in.")
             )
         }
-        val salt = UUID.randomUUID().toString()
+        val salt = ByteArray(16).apply { secureRandom.nextBytes(this) }.toHex()
         val account = LocalAccount(
             uid = "local_" + UUID.randomUUID().toString().replace("-", ""),
             email = key,
@@ -79,7 +86,9 @@ object LocalAuthStore {
         if (parts.size < 4) {
             return Result.failure(IllegalStateException("Account data is missing. Create it again."))
         }
-        if (hash(password, parts[2]) != parts[3]) {
+        val expectedHash = hash(password, parts[2]).toByteArray()
+        val storedHash = parts[3].toByteArray()
+        if (!MessageDigest.isEqual(expectedHash, storedHash)) {
             return Result.failure(IllegalStateException("Invalid email or password."))
         }
         val account = readAccount(context, key)
@@ -104,11 +113,23 @@ object LocalAuthStore {
     }
 
     private fun hash(password: String, salt: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        return digest.digest("$salt::$password::$salt".toByteArray()).joinToString("") {
-            "%02x".format(it)
+        val spec = PBEKeySpec(
+            password.toCharArray(),
+            salt.toByteArray(Charsets.UTF_8),
+            PBKDF2_ITERATIONS,
+            PBKDF2_KEY_BITS
+        )
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec)
+                .encoded
+                .toHex()
+        } finally {
+            spec.clearPassword()
         }
     }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
 
 /** True when the failure means Firebase Auth is not usable on this build. */

@@ -88,6 +88,8 @@ class VideoMontageEngine(private val context: Context) {
     fun startExport(
         clips: List<VideoClipSegment>,
         targetHeight: Int,
+        voiceoverFile: File? = null,
+        muteClipsWhenVoiceover: Boolean = false,
         onProgress: (Int) -> Unit,
         onCompleted: (File) -> Unit,
         onError: (String) -> Unit
@@ -100,6 +102,8 @@ class VideoMontageEngine(private val context: Context) {
 
         val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
         val outputFile = File(exportDir, "ClipAgent_${System.currentTimeMillis()}.mp4")
+
+        val hasValidVoiceover = voiceoverFile != null && voiceoverFile.exists() && voiceoverFile.length() > 128L
 
         val editedItems = clips.map { clip ->
             val mediaItem = MediaItem.Builder()
@@ -117,8 +121,9 @@ class VideoMontageEngine(private val context: Context) {
                     add(Presentation.createForHeight(targetHeight))
                 }
             }
+            val shouldMuteClip = clip.muteAudio || (hasValidVoiceover && muteClipsWhenVoiceover)
             val audioProcessors = buildList {
-                if (clip.speed != 1.0f && !clip.muteAudio) {
+                if (clip.speed != 1.0f && !shouldMuteClip) {
                     val sonic = SonicAudioProcessor().apply {
                         setSpeed(clip.speed)
                     }
@@ -127,13 +132,20 @@ class VideoMontageEngine(private val context: Context) {
             }
 
             EditedMediaItem.Builder(mediaItem)
-                .setRemoveAudio(clip.muteAudio)
+                .setRemoveAudio(shouldMuteClip)
                 .setEffects(Effects(audioProcessors, videoEffects))
                 .build()
         }
 
-        val sequence = EditedMediaItemSequence.Builder(editedItems).build()
-        val composition = Composition.Builder(sequence).build()
+        val videoSequence = EditedMediaItemSequence.Builder(editedItems).build()
+        val composition = if (hasValidVoiceover) {
+            val voMediaItem = MediaItem.fromUri(Uri.fromFile(voiceoverFile!!))
+            val voEditedItem = EditedMediaItem.Builder(voMediaItem).build()
+            val audioSequence = EditedMediaItemSequence.Builder(listOf(voEditedItem)).build()
+            Composition.Builder(listOf(videoSequence, audioSequence)).build()
+        } else {
+            Composition.Builder(videoSequence).build()
+        }
 
         val transformer = Transformer.Builder(context)
             .setVideoMimeType(MimeTypes.VIDEO_H264)

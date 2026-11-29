@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,16 +26,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -54,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -61,7 +60,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.R
@@ -72,6 +70,12 @@ import com.example.data.settings.AiWorkflowStep
 import com.example.data.settings.StepProviderConfig
 import com.example.media.VideoMontageEngine
 import com.example.ui.components.ActiveAiProviderPill
+import com.example.ui.components.PipelineProgressSegments
+import com.example.ui.components.StudioGlassCard
+import com.example.ui.components.StudioGradientButton
+import com.example.ui.components.StudioSectionHeader
+import com.example.ui.components.StudioStatusBadge
+import com.example.ui.theme.studioColors
 import com.example.ui.viewmodel.CoverGenState
 import kotlinx.coroutines.launch
 import java.io.File
@@ -95,6 +99,7 @@ fun CoverPublishScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val studio = MaterialTheme.studioColors
 
     var coverPrompt by rememberSaveable(project?.id) {
         mutableStateOf(
@@ -117,42 +122,33 @@ fun CoverPublishScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 820.dp)
+                .widthIn(max = 860.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. AI Cover / Thumbnail Studio
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth()
+                StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "AI Cover Studio",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            ActiveAiProviderPill(
-                                step = AiWorkflowStep.COVER_ART,
-                                config = coverStepConfig,
-                                onClick = { onOpenApiSettings(AiWorkflowStep.COVER_ART) }
-                            )
-                        }
-                        Text(
-                            text = "Generate ready-to-upload covers without opening Canva or Photoshop.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        StudioSectionHeader(
+                            stepCode = "COVER",
+                            title = "AI Cover Studio",
+                            subtitle = "Thumbnails & Reels covers without external tools",
+                            accent = studio.accentPrimary,
+                            trailing = {
+                                ActiveAiProviderPill(
+                                    step = AiWorkflowStep.COVER_ART,
+                                    config = coverStepConfig,
+                                    onClick = { onOpenApiSettings(AiWorkflowStep.COVER_ART) }
+                                )
+                            }
                         )
 
                         OutlinedTextField(
@@ -167,71 +163,105 @@ fun CoverPublishScreen(
                                 .testTag("cover_prompt_input")
                         )
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        ) {
-                            CoverAspect.entries.forEach { aspect ->
-                                FilterChip(
-                                    selected = selectedAspect == aspect,
-                                    onClick = { selectedAspect = aspect },
-                                    label = { Text(aspect.label) }
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "FORMAT & ASPECT",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                CoverAspect.entries.forEach { aspect ->
+                                    FilterChip(
+                                        selected = selectedAspect == aspect,
+                                        onClick = { selectedAspect = aspect },
+                                        label = { Text(aspect.label) }
+                                    )
+                                }
                             }
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        ) {
-                            styles.forEach { st ->
-                                FilterChip(
-                                    selected = selectedStyle == st,
-                                    onClick = { selectedStyle = st },
-                                    label = { Text(st) }
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "ART DIRECTION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                styles.forEach { st ->
+                                    FilterChip(
+                                        selected = selectedStyle == st,
+                                        onClick = { selectedStyle = st },
+                                        label = { Text(st) }
+                                    )
+                                }
                             }
                         }
 
-                        Button(
+                        StudioGradientButton(
+                            text = stringResource(R.string.action_generate_cover),
+                            icon = Icons.Rounded.AutoAwesome,
                             onClick = {
                                 savedBitmapToGallery = false
                                 onGenerateCover(project?.id, coverPrompt, selectedStyle, selectedAspect)
                             },
-                            enabled = coverGenState !is CoverGenState.Loading && coverPrompt.isNotBlank(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                            enabled = coverPrompt.isNotBlank(),
+                            isLoading = coverGenState is CoverGenState.Loading,
+                            loadingLabel = "Rendering studio artwork...",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
                                 .testTag("generate_cover_button")
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.action_generate_cover), fontWeight = FontWeight.Bold)
-                        }
+                        )
 
                         when (coverGenState) {
                             is CoverGenState.Idle -> {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(170.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        .height(176.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.radialGradient(
+                                                listOf(
+                                                    studio.accentPrimary.copy(alpha = 0.08f),
+                                                    studio.subtleSurface
+                                                )
+                                            )
+                                        )
+                                        .border(1.dp, studio.hairline, RoundedCornerShape(16.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(
-                                            Icons.Rounded.Image,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(38.dp)
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            color = studio.accentSecondary.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.Rounded.Image,
+                                                    contentDescription = null,
+                                                    tint = studio.accentSecondary,
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                            }
+                                        }
                                         Text(
                                             "Your AI cover preview appears here",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            "${selectedAspect.label} · $selectedStyle",
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -243,15 +273,16 @@ fun CoverPublishScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(210.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(studio.subtleSurface)
+                                        .border(1.dp, studio.accentSecondary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        CircularProgressIndicator()
+                                        CircularProgressIndicator(color = studio.accentSecondary)
                                         Text(
                                             "Generating studio cover (may take 30-60s)...",
                                             style = MaterialTheme.typography.bodySmall
@@ -267,7 +298,8 @@ fun CoverPublishScreen(
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
                                 )
 
                                 Row(
@@ -289,6 +321,7 @@ fun CoverPublishScreen(
                                             }
                                         },
                                         enabled = !savedBitmapToGallery,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -298,6 +331,7 @@ fun CoverPublishScreen(
 
                                     Button(
                                         onClick = { shareCoverBitmap(context, coverGenState.bitmap) },
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -329,31 +363,31 @@ fun CoverPublishScreen(
             // 2. 1-Tap Copy Publish Kit
             if (project != null) {
                 item {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth()
+                    val parsedTags = remember(hashtagsInput) {
+                        hashtagsInput.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    }
+
+                    StudioGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 20.dp
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Publish Copy Kit",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                ActiveAiProviderPill(
-                                    step = AiWorkflowStep.CAPTION_SEO,
-                                    config = captionStepConfig,
-                                    onClick = { onOpenApiSettings(AiWorkflowStep.CAPTION_SEO) }
-                                )
-                            }
+                            StudioSectionHeader(
+                                stepCode = "SEO KIT",
+                                title = "Publish Copy Kit",
+                                subtitle = "${captionInput.length} chars · ${parsedTags.size} tags",
+                                accent = studio.accentSecondary,
+                                trailing = {
+                                    ActiveAiProviderPill(
+                                        step = AiWorkflowStep.CAPTION_SEO,
+                                        config = captionStepConfig,
+                                        onClick = { onOpenApiSettings(AiWorkflowStep.CAPTION_SEO) }
+                                    )
+                                }
+                            )
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -367,6 +401,7 @@ fun CoverPublishScreen(
                                         }
                                     },
                                     enabled = !captionGenLoading,
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("optimize_caption_button")
@@ -384,9 +419,9 @@ fun CoverPublishScreen(
 
                                 OutlinedButton(
                                     onClick = {
-                                        val tags = hashtagsInput.split(Regex("\\s+")).filter { it.isNotBlank() }
-                                        onSaveCaption(project.id, captionInput, tags)
-                                    }
+                                        onSaveCaption(project.id, captionInput, parsedTags)
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -411,7 +446,10 @@ fun CoverPublishScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            Button(
+                            StudioGradientButton(
+                                text = "Copy Caption + Hashtags",
+                                icon = Icons.Rounded.ContentCopy,
+                                gradientColors = listOf(studio.secondaryGradientStart, studio.secondaryGradientEnd),
                                 onClick = {
                                     val fullCopy = buildString {
                                         append(captionInput.trim())
@@ -426,73 +464,71 @@ fun CoverPublishScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("copy_publish_kit_button")
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Copy Caption + Hashtags")
-                            }
+                            )
                         }
                     }
                 }
 
-                // 3. 5-Step Production Checklist
+                // 3. 5-Step Launch Checklist
                 item {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth()
+                    val doneCount = project.completedStepsCount()
+                    StudioGlassCard(
+                        highlighted = doneCount == 5,
+                        accentColor = studio.success,
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 20.dp
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Launch Checklist", style = MaterialTheme.typography.titleMedium)
-                                if (project.completedStepsCount() == 5) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            "READY TO POST",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary
+                            StudioSectionHeader(
+                                stepCode = "$doneCount/5",
+                                title = "Launch Checklist",
+                                accent = if (doneCount == 5) studio.success else studio.warning,
+                                trailing = if (doneCount == 5) {
+                                    {
+                                        StudioStatusBadge(
+                                            text = "READY TO POST",
+                                            color = studio.success,
+                                            pulsing = true
                                         )
                                     }
-                                }
-                            }
+                                } else null
+                            )
 
-                            ChecklistStep.entries.forEach { step ->
-                                val checked = project.isStepDone(step)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onToggleChecklistStep(project, step) }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = { onToggleChecklistStep(project, step) }
-                                    )
-                                    Text(
-                                        text = step.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (checked) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
+                            PipelineProgressSegments(completedSteps = doneCount)
+
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ChecklistStep.entries.forEach { step ->
+                                    val checked = project.isStepDone(step)
+                                    Surface(
+                                        color = if (checked) studio.success.copy(alpha = 0.09f) else studio.subtleSurface,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onToggleChecklistStep(project, step) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Checkbox(
+                                                checked = checked,
+                                                onCheckedChange = { onToggleChecklistStep(project, step) }
+                                            )
+                                            Text(
+                                                text = step.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (checked) {
+                                                    studio.success
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }

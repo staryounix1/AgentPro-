@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,11 +23,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
@@ -34,8 +36,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -56,17 +56,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.settings.AiProvider
 import com.example.data.settings.AiWorkflowStep
+import com.example.data.settings.FreeProviderSuggestion
 import com.example.data.settings.StepProviderConfig
 import com.example.data.settings.detectProviderFromApiKey
+import com.example.data.settings.freeProviderSuggestionsFor
 import com.example.data.settings.pickPreferredModel
+import com.example.ui.components.StudioGlassCard
+import com.example.ui.components.StudioGradientButton
+import com.example.ui.components.StudioSectionHeader
+import com.example.ui.components.StudioStatusBadge
+import com.example.ui.theme.studioColors
 import com.example.ui.viewmodel.AiSettingsViewModel
 import com.example.ui.viewmodel.ModelListStatus
 import com.example.ui.viewmodel.StepTestStatus
@@ -80,6 +89,8 @@ fun AiSettingsScreen(
     val configs by viewModel.configs.collectAsStateWithLifecycle()
     val testStatuses by viewModel.testStatuses.collectAsStateWithLifecycle()
     val modelStatuses by viewModel.modelStatuses.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    val studio = MaterialTheme.studioColors
 
     var expandedStep by rememberSaveable {
         mutableStateOf<AiWorkflowStep?>(initialExpandedStep ?: AiWorkflowStep.IDEA_GEN)
@@ -96,41 +107,82 @@ fun AiSettingsScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 820.dp)
+                .widthIn(max = 860.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Security & Organization Header
+            // Security, Gemini Compatibility & Bulk Tools Header
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth()
+                StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Key,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "AI Providers & API Keys per Step",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                        }
-                        Text(
-                            text = "Assign a different AI provider & API key to each stage of your workflow—or keep Built-in AI (free, no key needed).",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        StudioSectionHeader(
+                            stepCode = "API HUB",
+                            title = "AI Providers & Free Keys",
+                            subtitle = "Assign any engine per stage or tap a free suggestion",
+                            accent = studio.accentSecondary,
+                            trailing = {
+                                StudioStatusBadge(
+                                    text = "KEYSTORE",
+                                    color = studio.success
+                                )
+                            }
                         )
+
+                        // Gemini compatibility info chip
+                        Surface(
+                            color = studio.accentSecondary.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, studio.accentSecondary.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Google Gemini API Key works on ALL 5 steps",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = studio.accentSecondary
+                                    )
+                                    Text(
+                                        text = "Use AIza... across Idea Lab, Script, Montage, Cover Art & Caption SEO.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            uriHandler.openUri("https://aistudio.google.com/apikey")
+                                        }.onFailure {
+                                            onNotify("Could not open Google AI Studio link.")
+                                        }
+                                    }
+                                ) {
+                                    Text("Get Key")
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.OpenInNew,
+                                        contentDescription = "Open Google AI Studio",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -138,13 +190,13 @@ fun AiSettingsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
+                                tint = studio.success,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = "Keys are encrypted locally on your device via Android Keystore.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = studio.success
                             )
                         }
 
@@ -156,7 +208,7 @@ fun AiSettingsScreen(
                             TextButton(onClick = { showBulkApply = !showBulkApply }) {
                                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (showBulkApply) "Hide Quick Apply" else "Quick Apply Key to All Text Steps")
+                                Text(if (showBulkApply) "Hide Quick Apply" else "Quick Apply Key to Text Steps")
                             }
                             TextButton(
                                 onClick = {
@@ -203,7 +255,8 @@ fun AiSettingsScreen(
                     onReset = {
                         viewModel.resetStep(step)
                         onNotify("${step.title} reset to Built-in AI.")
-                    }
+                    },
+                    onNotify = onNotify
                 )
             }
         }
@@ -215,16 +268,19 @@ private fun BulkApplySection(
     onApply: (AiProvider, String, String, String) -> Unit
 ) {
     val textProviders = remember { AiProvider.entries.filter { it != AiProvider.BUILTIN_FIREBASE && it.supportsText } }
-    var selectedProvider by remember { mutableStateOf(AiProvider.OPENAI) }
+    var selectedProvider by remember { mutableStateOf(AiProvider.GEMINI_API) }
     var keyInput by remember { mutableStateOf("") }
-    var modelInput by remember { mutableStateOf(AiProvider.OPENAI.defaultTextModel) }
+    var modelInput by remember { mutableStateOf(AiProvider.GEMINI_API.defaultTextModel) }
     var urlInput by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
 
+    val studio = MaterialTheme.studioColors
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = studio.subtleSurface,
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, studio.hairline, RoundedCornerShape(14.dp))
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -282,13 +338,12 @@ private fun BulkApplySection(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            Button(
+            StudioGradientButton(
+                text = "Apply to Text Steps",
                 onClick = { onApply(selectedProvider, keyInput, modelInput, urlInput) },
                 enabled = keyInput.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Apply to Text Steps")
-            }
+            )
         }
     }
 }
@@ -304,8 +359,11 @@ private fun StepApiConfigCard(
     onSave: (StepProviderConfig) -> Unit,
     onTest: (StepProviderConfig) -> Unit,
     onFetchModels: (StepProviderConfig) -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onNotify: (String) -> Unit
 ) {
+    val uriHandler = LocalUriHandler.current
+    val studio = MaterialTheme.studioColors
     val compatibleProviders = remember(step) {
         if (step == AiWorkflowStep.COVER_ART) {
             AiProvider.entries.filter { it.supportsImage }
@@ -313,6 +371,7 @@ private fun StepApiConfigCard(
             AiProvider.entries.filter { it.supportsText }
         }
     }
+    val stepSuggestions = remember(step) { freeProviderSuggestionsFor(step) }
 
     var draftProvider by remember(savedConfig) { mutableStateOf(savedConfig.provider) }
     var draftKey by remember(savedConfig) { mutableStateOf(savedConfig.apiKey) }
@@ -326,16 +385,23 @@ private fun StepApiConfigCard(
 
     LaunchedEffect(draftKey) {
         val detected = detectedProvider
-        if (detected == null || draftKey == autoFetchedKey) return@LaunchedEffect
+        if (detected == null || detected !in compatibleProviders || draftKey == autoFetchedKey) {
+            return@LaunchedEffect
+        }
         kotlinx.coroutines.delay(800)
-        if (detected != draftProvider) draftProvider = detected
+        val modelForDetected = if (detected != draftProvider) {
+            draftProvider = detected
+            detected.defaultModelFor(step).also { draftModel = it }
+        } else {
+            draftModel
+        }
         autoFetchedKey = draftKey
         onFetchModels(
             StepProviderConfig(
                 step = step,
                 provider = detected,
                 apiKey = draftKey.trim(),
-                modelId = draftModel,
+                modelId = modelForDetected,
                 customBaseUrl = draftBaseUrl
             )
         )
@@ -343,7 +409,7 @@ private fun StepApiConfigCard(
 
     LaunchedEffect(modelStatus) {
         if (modelStatus is ModelListStatus.Success && draftKey.isNotBlank() && draftKey == autoFetchedKey) {
-            val provider = detectedProvider ?: draftProvider
+            val provider = detectedProvider?.takeIf { it in compatibleProviders } ?: draftProvider
             val chosen = if (draftModel.isNotBlank() && draftModel in modelStatus.models) {
                 draftModel
             } else {
@@ -366,19 +432,13 @@ private fun StepApiConfigCard(
     }
 
     val isCustomActive = savedConfig.isCustomConfigured
-    val borderColor = if (isExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    StudioGlassCard(
+        highlighted = isExpanded,
+        accentColor = studio.accentPrimary,
+        cornerRadius = 18.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (isExpanded) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(18.dp)
-            )
-            .clip(RoundedCornerShape(18.dp))
             .testTag("settings_step_${step.name}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -391,24 +451,22 @@ private fun StepApiConfigCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    color = if (isCustomActive) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primaryContainer
-                    },
+                    color = if (isCustomActive) studio.success.copy(alpha = 0.14f) else studio.accentPrimary.copy(alpha = 0.12f),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier
+                        .size(38.dp)
+                        .border(
+                            1.dp,
+                            if (isCustomActive) studio.success.copy(alpha = 0.35f) else studio.accentPrimary.copy(alpha = 0.3f),
+                            RoundedCornerShape(10.dp)
+                        )
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = "${step.stepNumber}",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "0${step.stepNumber}",
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (isCustomActive) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            }
+                            color = if (isCustomActive) studio.success else studio.accentPrimary
                         )
                     }
                 }
@@ -422,26 +480,15 @@ private fun StepApiConfigCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = savedConfig.provider.shortBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isCustomActive) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
+                        StudioStatusBadge(
+                            text = savedConfig.provider.shortBadge,
+                            color = if (isCustomActive) studio.success else studio.accentSecondary
+                        )
                         if (savedConfig.provider.requiresApiKey) {
                             Text(
                                 text = savedConfig.maskedKeyPreview(),
@@ -463,13 +510,95 @@ private fun StepApiConfigCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Select AI Provider",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    // 4 Step-Specific Free Provider Suggestions with direct website links
+                    Surface(
+                        color = studio.subtleSurface,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, studio.hairline, RoundedCornerShape(14.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "4 FREE PROVIDERS FOR STEP 0${step.stepNumber}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = studio.warning
+                                )
+                                Text(
+                                    text = "Tap to apply or get key",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            stepSuggestions.forEachIndexed { idx, suggestion ->
+                                val isPicked = draftProvider == suggestion.provider &&
+                                    draftModel == suggestion.recommendedModel &&
+                                    draftBaseUrl == suggestion.customBaseUrl
+
+                                FreeSuggestionTile(
+                                    suggestion = suggestion,
+                                    isSelected = isPicked,
+                                    onApply = {
+                                        draftProvider = suggestion.provider
+                                        draftModel = suggestion.recommendedModel
+                                        draftBaseUrl = suggestion.customBaseUrl
+                                        if (!suggestion.provider.requiresApiKey) {
+                                            draftKey = ""
+                                            onSave(
+                                                StepProviderConfig(
+                                                    step = step,
+                                                    provider = suggestion.provider,
+                                                    apiKey = "",
+                                                    modelId = suggestion.recommendedModel,
+                                                    customBaseUrl = ""
+                                                )
+                                            )
+                                        } else {
+                                            onNotify("Selected ${suggestion.title} (${suggestion.recommendedModel}). Paste your key or tap ${suggestion.websiteLabel}.")
+                                        }
+                                    },
+                                    onOpenWebsite = {
+                                        runCatching {
+                                            uriHandler.openUri(suggestion.websiteUrl)
+                                        }.onFailure {
+                                            onNotify("Could not open ${suggestion.websiteLabel}")
+                                        }
+                                    },
+                                    applyTag = "apply_suggestion_${step.name}_$idx",
+                                    siteTag = "open_provider_site_${step.name}_$idx"
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "SELECT AI PROVIDER",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (detectedProvider != null && detectedProvider in compatibleProviders) {
+                            StudioStatusBadge(
+                                text = "Detected: ${detectedProvider.shortBadge}",
+                                color = studio.success
+                            )
+                        }
+                    }
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -481,6 +610,9 @@ private fun StepApiConfigCard(
                                 onClick = {
                                     draftProvider = provider
                                     draftModel = provider.defaultModelFor(step)
+                                    if (provider != AiProvider.CUSTOM_OPENAI) {
+                                        draftBaseUrl = ""
+                                    }
                                 },
                                 label = { Text(provider.shortBadge) }
                             )
@@ -523,7 +655,7 @@ private fun StepApiConfigCard(
                                 value = draftBaseUrl,
                                 onValueChange = { draftBaseUrl = it },
                                 label = { Text("HTTPS Base URL") },
-                                placeholder = { Text("https://api.deepseek.com/v1") },
+                                placeholder = { Text("https://api.mistral.ai/v1") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -531,9 +663,11 @@ private fun StepApiConfigCard(
                         }
                     } else {
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                            color = studio.accentSecondary.copy(alpha = 0.08f),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, studio.accentSecondary.copy(alpha = 0.24f), RoundedCornerShape(12.dp))
                         ) {
                             Text(
                                 text = "Using ClipAgent's built-in Gemini AI (${draftProvider.defaultModelFor(step)}) — ready to use with zero API key.",
@@ -556,14 +690,14 @@ private fun StepApiConfigCard(
                                 Icon(
                                     Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
+                                    tint = studio.success,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = testStatus.message,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    color = studio.success
                                 )
                             }
                         }
@@ -592,6 +726,7 @@ private fun StepApiConfigCard(
                         Button(
                             onClick = { onSave(pendingConfig) },
                             enabled = !draftProvider.requiresApiKey || draftKey.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("save_step_api_${step.name}")
@@ -605,6 +740,7 @@ private fun StepApiConfigCard(
                             onClick = { onTest(pendingConfig) },
                             enabled = testStatus !is StepTestStatus.Testing &&
                                 (!draftProvider.requiresApiKey || draftKey.isNotBlank()),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Test Key")
@@ -619,6 +755,7 @@ private fun StepApiConfigCard(
                         onClick = { onFetchModels(pendingConfig) },
                         enabled = modelStatus !is ModelListStatus.Loading &&
                             (!draftProvider.requiresApiKey || draftKey.isNotBlank()),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("fetch_models_${step.name}")
@@ -639,7 +776,7 @@ private fun StepApiConfigCard(
                             Text(
                                 text = "${modelStatus.models.size} models found on ${draftProvider.shortBadge} — tap one to use it",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = studio.accentSecondary
                             )
                             Row(
                                 modifier = Modifier
@@ -665,6 +802,118 @@ private fun StepApiConfigCard(
                         }
                         ModelListStatus.Loading, ModelListStatus.Idle -> Unit
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreeSuggestionTile(
+    suggestion: FreeProviderSuggestion,
+    isSelected: Boolean,
+    onApply: () -> Unit,
+    onOpenWebsite: () -> Unit,
+    applyTag: String,
+    siteTag: String
+) {
+    val studio = MaterialTheme.studioColors
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.surface
+            )
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) studio.accentPrimary else studio.hairline,
+                shape = shape
+            )
+            .clickable(onClick = onApply)
+            .padding(10.dp)
+            .testTag(applyTag),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected suggestion",
+                        tint = studio.accentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = suggestion.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            StudioStatusBadge(
+                text = suggestion.freeTierBadge,
+                color = studio.success
+            )
+        }
+
+        Text(
+            text = suggestion.whyThisStep,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = suggestion.recommendedModel,
+                style = MaterialTheme.typography.labelSmall,
+                color = studio.accentSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                onClick = onOpenWebsite,
+                color = studio.accentSecondary.copy(alpha = 0.1f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .border(1.dp, studio.accentSecondary.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                    .testTag(siteTag)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = suggestion.websiteLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = studio.accentSecondary
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Open ${suggestion.title} website",
+                        tint = studio.accentSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
                 }
             }
         }

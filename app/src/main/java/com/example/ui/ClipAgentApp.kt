@@ -1,15 +1,22 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -24,14 +31,18 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -50,10 +61,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -69,14 +86,22 @@ import com.example.data.model.ChecklistStep
 import com.example.data.repository.ContentRepository
 import com.example.data.settings.AiSettingsStore
 import com.example.data.settings.AiWorkflowStep
+import com.example.data.settings.ContentCategory
+import com.example.media.SceneMotionRenderer
 import com.example.media.VideoMontageEngine
+import com.example.media.VoiceoverAudioEngine
+import com.example.ui.components.ClipAgentBrandMark
 import com.example.ui.screens.AiSettingsScreen
 import com.example.ui.screens.CoverPublishScreen
 import com.example.ui.screens.MontageLabScreen
 import com.example.ui.screens.ScriptTeleprompterScreen
 import com.example.ui.screens.StudioHomeScreen
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import com.example.ui.theme.studioColors
 import com.example.ui.viewmodel.AiSettingsViewModel
 import com.example.ui.viewmodel.MontageViewModel
+import com.example.ui.viewmodel.ProductionPipelineViewModel
 import com.example.ui.viewmodel.ProjectsUiState
 import com.example.ui.viewmodel.StudioViewModel
 import com.google.firebase.Firebase
@@ -101,7 +126,10 @@ private val StudioTabs = listOf(
 )
 
 @Composable
-fun ClipAgentApp() {
+fun ClipAgentApp(
+    isDarkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -148,6 +176,8 @@ fun ClipAgentApp() {
                     ?: localAccount?.displayName
                     ?: localAccount?.email
                     ?: "Creator",
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = onToggleTheme,
                 onSignOut = {
                     signOut(credentialManager, scope) {
                         LocalAuthStore.signOut(context)
@@ -165,6 +195,8 @@ fun ClipAgentApp() {
 private fun AuthenticatedStudioShell(
     currentUserId: String,
     userDisplayName: String,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -174,6 +206,8 @@ private fun AuthenticatedStudioShell(
     val settingsStore = remember(context) { AiSettingsStore(context.applicationContext) }
     val aiRepository = remember(settingsStore) { CreatorAiRepository(settingsStore) }
     val montageEngine = remember(context) { VideoMontageEngine(context.applicationContext) }
+    val motionRenderer = remember(context) { SceneMotionRenderer(context.applicationContext) }
+    val voiceoverEngine = remember(context) { VoiceoverAudioEngine(context.applicationContext) }
 
     val studioViewModel: StudioViewModel = viewModel(
         key = "studio_$currentUserId",
@@ -182,6 +216,10 @@ private fun AuthenticatedStudioShell(
     val montageViewModel: MontageViewModel = viewModel(
         key = "montage_$currentUserId",
         factory = MontageViewModel.provideFactory(montageEngine, aiRepository)
+    )
+    val productionViewModel: ProductionPipelineViewModel = viewModel(
+        key = "production_$currentUserId",
+        factory = ProductionPipelineViewModel.provideFactory(aiRepository, motionRenderer, voiceoverEngine)
     )
     val aiSettingsViewModel: AiSettingsViewModel = viewModel(
         key = "ai_settings_$currentUserId",
@@ -195,6 +233,7 @@ private fun AuthenticatedStudioShell(
     val coverGenState by studioViewModel.coverGenState.collectAsStateWithLifecycle()
     val captionGenLoading by studioViewModel.captionGenLoading.collectAsStateWithLifecycle()
     val statusMessage by studioViewModel.statusMessage.collectAsStateWithLifecycle()
+    val pipelineState by productionViewModel.state.collectAsStateWithLifecycle()
     val stepConfigs by aiSettingsViewModel.configs.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -215,6 +254,16 @@ private fun AuthenticatedStudioShell(
         val list = (projectsState as? ProjectsUiState.Success)?.projects.orEmpty()
         list.firstOrNull { it.id == selectedProjectId } ?: list.firstOrNull()
     }
+    val customEngineCount = remember(stepConfigs) {
+        stepConfigs.values.count { it.isCustomConfigured }
+    }
+    val creatorInitial = remember(userDisplayName) {
+        userDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "C"
+    }
+
+    LaunchedEffect(activeProject?.id) {
+        activeProject?.id?.let { productionViewModel.bindProject(it) }
+    }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let { msg ->
@@ -223,95 +272,201 @@ private fun AuthenticatedStudioShell(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val studio = MaterialTheme.studioColors
+    val bgColor = MaterialTheme.colorScheme.background
+    val washPrimary = studio.accentPrimary.copy(alpha = if (studio.isDark) 0.09f else 0.055f)
+    val washSecondary = studio.accentSecondary.copy(alpha = if (studio.isDark) 0.07f else 0.045f)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(washPrimary, Color.Transparent),
+                        center = Offset(size.width * 0.15f, 0f),
+                        radius = size.width * 0.85f
+                    ),
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 0.15f, 0f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(washSecondary, Color.Transparent),
+                        center = Offset(size.width * 0.9f, size.height * 0.14f),
+                        radius = size.width * 0.65f
+                    ),
+                    radius = size.width * 0.65f,
+                    center = Offset(size.width * 0.9f, size.height * 0.14f)
+                )
+            }
+    ) {
         val useRail = maxWidth >= 700.dp
 
         Scaffold(
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.navigationBars,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(snackbarHostState) { data ->
+                    Snackbar(
+                        snackbarData = data,
+                        containerColor = MaterialTheme.colorScheme.inverseSurface,
+                        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        actionColor = studio.accentSecondary,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    ),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            if (activeProject != null) {
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            titleContentColor = MaterialTheme.colorScheme.onSurface,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ClipAgentBrandMark()
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
                                     Text(
-                                        text = activeProject.title,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        text = stringResource(R.string.app_name),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
                                     )
+                                    if (activeProject != null) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = activeProject.title,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = studio.accentPrimary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = RoundedCornerShape(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${activeProject.completedStepsCount()}/5",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
+                        },
+                        actions = {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(1.dp, studio.accentPrimary.copy(alpha = 0.35f), CircleShape)
+                            ) {
+                                Text(
+                                    text = creatorInitial,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(2.dp))
+                            IconButton(
+                                onClick = onToggleTheme,
+                                modifier = Modifier.testTag("theme_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                    contentDescription = if (isDarkTheme) "Switch to light mode" else "Switch to dark mode"
+                                )
+                            }
+                            IconButton(
+                                onClick = { activeTab = 4 },
+                                modifier = Modifier.testTag("topbar_api_settings_button")
+                            ) {
+                                Box {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = stringResource(R.string.nav_apis)
+                                    )
+                                    if (customEngineCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(studio.success)
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = onSignOut,
+                                modifier = Modifier.testTag("sign_out_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = stringResource(R.string.sign_out)
+                                )
+                            }
                         }
-                    },
-                    actions = {
-                        Text(
-                            text = userDisplayName.substringBefore("@"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        IconButton(
-                            onClick = { activeTab = 4 },
-                            modifier = Modifier.testTag("topbar_api_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = stringResource(R.string.nav_apis)
-                            )
-                        }
-                        IconButton(
-                            onClick = onSignOut,
-                            modifier = Modifier.testTag("sign_out_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = stringResource(R.string.sign_out)
-                            )
-                        }
-                    }
-                )
+                    )
+                    HorizontalDivider(color = studio.hairline, thickness = 1.dp)
+                }
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ) {
-                        StudioTabs.forEachIndexed { idx, tab ->
-                            val selected = activeTab == idx
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { activeTab = idx },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(tab.labelRes),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag(tab.testTag)
-                            )
+                    Column {
+                        HorizontalDivider(color = studio.hairline, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ) {
+                            StudioTabs.forEachIndexed { idx, tab ->
+                                val selected = activeTab == idx
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { activeTab = idx },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = stringResource(tab.labelRes)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = stringResource(tab.labelRes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag(tab.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -338,6 +493,13 @@ private fun AuthenticatedStudioShell(
                                     )
                                 },
                                 label = { Text(stringResource(tab.labelRes)) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -356,11 +518,11 @@ private fun AuthenticatedStudioShell(
                                 studioViewModel.generateIdeas(niche, audience, platform, language)
                             },
                             onDismissIdeaError = { studioViewModel.clearIdeas() },
-                            onGeneratePack = { topic, platform, tone, duration, language ->
+                            onGeneratePack = { topic, category, platform, duration, language ->
                                 studioViewModel.generateAndSavePack(
                                     topic = topic,
+                                    category = category,
                                     platform = platform,
-                                    tone = tone,
                                     targetDuration = duration,
                                     language = language,
                                     onCreated = { activeTab = 1 }
@@ -380,6 +542,27 @@ private fun AuthenticatedStudioShell(
                             project = activeProject,
                             aiTaskState = aiTaskState,
                             scriptStepConfig = stepConfigs[AiWorkflowStep.SCRIPT_HOOKS],
+                            coverStepConfig = stepConfigs[AiWorkflowStep.COVER_ART],
+                            pipelineState = pipelineState,
+                            onGenerateSceneImage = { scene, promptOverride, styleLabel, aspect ->
+                                productionViewModel.generateSceneImage(scene, promptOverride, styleLabel, aspect)
+                            },
+                            onAnimateScene = { scene, motionOverride, aspect ->
+                                productionViewModel.animateSceneImage(scene, motionOverride, aspect)
+                            },
+                            onSynthesizeVoiceover = { script, lang, rate ->
+                                productionViewModel.synthesizeVoiceover(script, lang, rate)
+                            },
+                            onRunAllStage3 = { scenes, script, lang, style, aspect, rate ->
+                                productionViewModel.runAllStage3Assets(scenes, script, lang, style, aspect, rate)
+                            },
+                            onSendToFinalVideo = { clips, voiceover ->
+                                montageViewModel.loadProducedAssets(clips, voiceover, replaceExisting = true)
+                                activeTab = 2
+                            },
+                            onNotify = { msg ->
+                                coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
                             onSaveScriptAndHook = { id, script, hook ->
                                 studioViewModel.saveScriptEdits(id, script, hook)
                             },

@@ -36,16 +36,11 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -67,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -74,13 +70,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.ui.platform.LocalUriHandler
 import com.example.R
 import com.example.data.model.ContentProject
 import com.example.data.model.ProjectStatus
 import com.example.data.settings.AiWorkflowStep
+import com.example.data.settings.ContentCategory
 import com.example.data.settings.ContentIdea
 import com.example.data.settings.StepProviderConfig
 import com.example.ui.components.ActiveAiProviderPill
+import com.example.ui.components.PipelineProgressSegments
+import com.example.ui.components.StudioGlassCard
+import com.example.ui.components.StudioGradientButton
+import com.example.ui.components.StudioSectionHeader
+import com.example.ui.components.StudioStatusBadge
+import com.example.ui.theme.studioColors
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.IdeaGenState
 import com.example.ui.viewmodel.ProjectsUiState
@@ -94,7 +100,7 @@ fun StudioHomeScreen(
     stepConfigs: Map<AiWorkflowStep, StepProviderConfig>,
     onGenerateIdeas: (niche: String, audience: String, platform: String, language: String) -> Unit,
     onDismissIdeaError: () -> Unit,
-    onGeneratePack: (topic: String, platform: String, tone: String, duration: String, language: String) -> Unit,
+    onGeneratePack: (topic: String, category: ContentCategory, platform: String, duration: String, language: String) -> Unit,
     onDismissAiError: () -> Unit,
     onSelectProject: (String) -> Unit,
     onOpenTabForProject: (projectId: String, tabIndex: Int) -> Unit,
@@ -102,84 +108,125 @@ fun StudioHomeScreen(
     onDeleteProject: (String) -> Unit
 ) {
     var showGenerator by rememberSaveable { mutableStateOf(true) }
-    var generatorMode by rememberSaveable { mutableIntStateOf(0) } // 0 = Idea Lab, 1 = Full Pack
+    var generatorMode by rememberSaveable { mutableIntStateOf(0) } // 0 = Stage 1 Viral Radar, 1 = Stage 2 Mega-Prompt
     var ideaNicheInput by rememberSaveable { mutableStateOf("") }
     var ideaAudienceInput by rememberSaveable { mutableStateOf("") }
     var topicInput by rememberSaveable { mutableStateOf("") }
-    var selectedPlatform by rememberSaveable { mutableStateOf("TikTok / Reels") }
-    var selectedTone by rememberSaveable { mutableStateOf("Viral") }
-    var selectedDuration by rememberSaveable { mutableStateOf("60s") }
+    var selectedPlatform by rememberSaveable { mutableStateOf("TikTok · Instagram · Facebook") }
+    var selectedCategory by rememberSaveable { mutableStateOf(ContentCategory.STORY) }
+    var selectedDuration by rememberSaveable { mutableStateOf("45s") }
     var selectedLanguage by rememberSaveable { mutableStateOf("Darija / Arabic") }
     var statusFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
 
-    val platforms = listOf("TikTok / Reels", "YouTube Shorts", "YouTube Long", "Instagram")
-    val tones = listOf("Viral", "Educational", "Storytelling", "Product Review")
-    val durations = listOf("15s", "30s", "60s", "3-5m")
+    val platforms = listOf("TikTok · Instagram · Facebook", "TikTok", "Instagram Reels", "Facebook Reels")
+    val durations = listOf("15s", "30s", "45s", "60s")
     val languages = listOf("Darija / Arabic", "English", "French")
+
+    val studio = MaterialTheme.studioColors
+    val allProjects = (projectsState as? ProjectsUiState.Success)?.projects.orEmpty()
+    val readyProjectsCount = allProjects.count { it.completedStepsCount() == 5 }
+    val customEnginesCount = stepConfigs.values.count { it.isCustomConfigured }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 820.dp)
+                .widthIn(max = 860.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Hero Quick-Pipeline Header
+            // 1. Studio Telemetry Strip
             item {
-                Card(
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column {
+                    StudioKpiTile(
+                        label = "PROJECTS",
+                        value = "${allProjects.size}",
+                        accent = studio.accentPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioKpiTile(
+                        label = "READY TO POST",
+                        value = "$readyProjectsCount",
+                        accent = studio.success,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StudioKpiTile(
+                        label = "AI ENGINES",
+                        value = if (customEnginesCount > 0) "$customEnginesCount Custom" else "Built-in",
+                        accent = studio.accentSecondary,
+                        onClick = { onOpenStepApiSettings(AiWorkflowStep.IDEA_GEN) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // 2. Hero AI Command Center
+            item {
+                StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_studio_hero),
+                            contentDescription = stringResource(R.string.cd_hero_banner),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(132.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_studio_hero),
-                                contentDescription = stringResource(R.string.cd_hero_banner),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color.Black.copy(alpha = 0.25f),
-                                                MaterialTheme.colorScheme.surfaceContainer
-                                            )
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.14f),
+                                            Color(0xFF0F172A).copy(alpha = 0.86f)
                                         )
                                     )
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(16.dp),
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                )
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "1-Tap Creator Pipeline",
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Idea -> Script -> Teleprompter -> Cut -> Cover",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                }
+                                StudioStatusBadge(
+                                    text = "1-TAP CREATOR PIPELINE",
+                                    color = Color(0xFF5EEAD4),
+                                    pulsing = true
+                                )
+                                Text(
+                                    text = "AI Production Command",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Idea · Script · Teleprompter · Cut · Cover",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
+                            Surface(
+                                color = Color(0xFF0F172A).copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                            ) {
                                 IconButton(
                                     onClick = { showGenerator = !showGenerator },
                                     modifier = Modifier.testTag("toggle_generator_button")
@@ -187,350 +234,395 @@ fun StudioHomeScreen(
                                     Icon(
                                         imageVector = if (showGenerator) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                         contentDescription = "Toggle AI pack generator",
-                                        tint = MaterialTheme.colorScheme.onSurface
+                                        tint = Color.White
                                     )
                                 }
                             }
                         }
+                    }
 
-                        AnimatedVisibility(visible = showGenerator) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                    SegmentedButton(
-                                        selected = generatorMode == 0,
-                                        onClick = { generatorMode = 0 },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                                        icon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Lightbulb,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("mode_idea_lab")
+                    AnimatedVisibility(visible = showGenerator) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                SegmentedButton(
+                                    selected = generatorMode == 0,
+                                    onClick = { generatorMode = 0 },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Public,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("mode_idea_lab")
+                                ) {
+                                    Text("1. Viral Search")
+                                }
+                                SegmentedButton(
+                                    selected = generatorMode == 1,
+                                    onClick = { generatorMode = 1 },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("mode_full_pack")
+                                ) {
+                                    Text("2. Mega-Prompt")
+                                }
+                            }
+
+                            if (generatorMode == 0) {
+                                // Stage 1: Global Viral Trend Search (FB · TikTok · Instagram ONLY)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "STAGE 01 · FB · TIKTOK · IG VIRAL SEARCH",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = studio.accentSecondary
+                                    )
+                                    ActiveAiProviderPill(
+                                        step = AiWorkflowStep.IDEA_GEN,
+                                        config = stepConfigs[AiWorkflowStep.IDEA_GEN],
+                                        onClick = { onOpenStepApiSettings(AiWorkflowStep.IDEA_GEN) }
+                                    )
+                                }
+
+                                OutlinedTextField(
+                                    value = ideaNicheInput,
+                                    onValueChange = { ideaNicheInput = it },
+                                    label = { Text("Enter keyword or idea to scan trends") },
+                                    placeholder = { Text("e.g. AI tools, Mystery story, Morocco travel, Anime") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("idea_niche_input")
+                                )
+
+                                OutlinedTextField(
+                                    value = ideaAudienceInput,
+                                    onValueChange = { ideaAudienceInput = it },
+                                    label = { Text("Target audience (optional)") },
+                                    placeholder = { Text("e.g. Arab youth, global creators") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                OptionChipGroup(
+                                    label = "Social Scope (FB · TikTok · Instagram Only)",
+                                    options = platforms,
+                                    selected = selectedPlatform,
+                                    onSelect = { selectedPlatform = it }
+                                )
+
+                                OptionChipGroup(
+                                    label = "Language",
+                                    options = languages,
+                                    selected = selectedLanguage,
+                                    onSelect = { selectedLanguage = it }
+                                )
+
+                                if (ideaGenState is IdeaGenState.Error) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text("1. Idea Lab")
-                                    }
-                                    SegmentedButton(
-                                        selected = generatorMode == 1,
-                                        onClick = { generatorMode = 1 },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                                        icon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = ideaGenState.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        },
-                                        modifier = Modifier.testTag("mode_full_pack")
-                                    ) {
-                                        Text("2. Full Pack")
+                                            TextButton(onClick = onDismissIdeaError) {
+                                                Text("Dismiss")
+                                            }
+                                        }
                                     }
                                 }
 
-                                if (generatorMode == 0) {
-                                    // Step 1: AI Idea & Topic Lab
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                val isGeneratingIdeas = ideaGenState is IdeaGenState.Loading
+                                StudioGradientButton(
+                                    text = "Search 5 Viral Ideas (FB · TikTok · IG)",
+                                    icon = Icons.Rounded.Public,
+                                    onClick = {
+                                        onGenerateIdeas(
+                                            ideaNicheInput,
+                                            ideaAudienceInput,
+                                            selectedPlatform,
+                                            selectedLanguage
+                                        )
+                                    },
+                                    enabled = ideaNicheInput.isNotBlank(),
+                                    isLoading = isGeneratingIdeas,
+                                    loadingLabel = "Searching viral trends on FB, TikTok & IG...",
+                                    gradientColors = listOf(studio.secondaryGradientStart, studio.secondaryGradientEnd),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("generate_ideas_button")
+                                )
+
+                                if (ideaGenState is IdeaGenState.Success) {
+                                    val uriHandler = LocalUriHandler.current
+                                    val combinedSources = ideaGenState.ideas.flatMap { it.sources }.distinctBy { it.url }
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
-                                            text = "Step 1 AI Provider",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            text = "5 Global Viral Ideas (FB · TikTok · Instagram)",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = studio.accentSecondary
                                         )
-                                        ActiveAiProviderPill(
-                                            step = AiWorkflowStep.IDEA_GEN,
-                                            config = stepConfigs[AiWorkflowStep.IDEA_GEN],
-                                            onClick = { onOpenStepApiSettings(AiWorkflowStep.IDEA_GEN) }
-                                        )
-                                    }
-
-                                    OutlinedTextField(
-                                        value = ideaNicheInput,
-                                        onValueChange = { ideaNicheInput = it },
-                                        label = { Text("Your niche or topic area") },
-                                        placeholder = { Text("e.g. Smartphone photography, E-commerce, Tech tips") },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("idea_niche_input")
-                                    )
-
-                                    OutlinedTextField(
-                                        value = ideaAudienceInput,
-                                        onValueChange = { ideaAudienceInput = it },
-                                        label = { Text("Target audience (optional)") },
-                                        placeholder = { Text("e.g. Moroccan small business owners") },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
-                                    OptionChipGroup(
-                                        label = "Platform",
-                                        options = platforms,
-                                        selected = selectedPlatform,
-                                        onSelect = { selectedPlatform = it }
-                                    )
-
-                                    OptionChipGroup(
-                                        label = "Language",
-                                        options = languages,
-                                        selected = selectedLanguage,
-                                        onSelect = { selectedLanguage = it }
-                                    )
-
-                                    if (ideaGenState is IdeaGenState.Error) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.errorContainer,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
+                                        ideaGenState.ideas.forEachIndexed { idx, idea ->
+                                            ContentIdeaCard(
+                                                index = idx,
+                                                idea = idea,
+                                                onUseIdea = {
+                                                    topicInput = "${idea.title} — ${idea.hookPreview}"
+                                                    if (idea.estimatedDuration in durations) {
+                                                        selectedDuration = idea.estimatedDuration
+                                                    }
+                                                    val lower = "${idea.angle} ${idea.title}".lowercase()
+                                                    selectedCategory = when {
+                                                        lower.contains("cartoon") || lower.contains("anime") || lower.contains("كرتون") -> ContentCategory.CARTOON
+                                                        lower.contains("series") || lower.contains("episode") || lower.contains("مسلسل") -> ContentCategory.SERIES
+                                                        lower.contains("fact") || lower.contains("info") || lower.contains("history") || lower.contains("معلومات") -> ContentCategory.FACTS
+                                                        else -> ContentCategory.STORY
+                                                    }
+                                                    generatorMode = 1
+                                                }
+                                            )
+                                        }
+                                        if (combinedSources.isNotEmpty()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(
-                                                    text = ideaGenState.message,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                                    modifier = Modifier.weight(1f)
+                                                    text = "GOOGLE SEARCH GROUNDING SOURCES",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                                TextButton(onClick = onDismissIdeaError) {
-                                                    Text("Dismiss")
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                                ) {
+                                                    combinedSources.forEach { src ->
+                                                        FilterChip(
+                                                            selected = false,
+                                                            onClick = { runCatching { uriHandler.openUri(src.url) } },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    Icons.Rounded.OpenInNew,
+                                                                    contentDescription = null,
+                                                                    modifier = Modifier.size(14.dp)
+                                                                )
+                                                            },
+                                                            label = {
+                                                                Text(
+                                                                    text = src.title.take(28),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    maxLines = 1
+                                                                )
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
                                     }
-
-                                    val isGeneratingIdeas = ideaGenState is IdeaGenState.Loading
-                                    Button(
-                                        onClick = {
-                                            onGenerateIdeas(
-                                                ideaNicheInput,
-                                                ideaAudienceInput,
-                                                selectedPlatform,
-                                                selectedLanguage
-                                            )
-                                        },
-                                        enabled = !isGeneratingIdeas && ideaNicheInput.isNotBlank(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.secondary
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(52.dp)
-                                            .testTag("generate_ideas_button")
-                                    ) {
-                                        if (isGeneratingIdeas) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                color = MaterialTheme.colorScheme.onSecondary,
-                                                strokeWidth = 2.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text("Brainstorming viral ideas...")
-                                        } else {
-                                            Icon(Icons.Rounded.Lightbulb, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.action_generate_ideas),
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-
-                                    if (ideaGenState is IdeaGenState.Success) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Text(
-                                                text = "Pick an idea to turn into a Full Pack",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                            ideaGenState.ideas.forEachIndexed { idx, idea ->
-                                                ContentIdeaCard(
-                                                    index = idx,
-                                                    idea = idea,
-                                                    onUseIdea = {
-                                                        topicInput = "${idea.title} — ${idea.hookPreview}"
-                                                        if (idea.estimatedDuration in durations) {
-                                                            selectedDuration = idea.estimatedDuration
-                                                        }
-                                                        generatorMode = 1
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    // Step 2: AI Full Production Pack (Hooks + Script + Shot List)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Step 2 AI Provider",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        ActiveAiProviderPill(
-                                            step = AiWorkflowStep.SCRIPT_HOOKS,
-                                            config = stepConfigs[AiWorkflowStep.SCRIPT_HOOKS],
-                                            onClick = { onOpenStepApiSettings(AiWorkflowStep.SCRIPT_HOOKS) }
-                                        )
-                                    }
-
-                                    OutlinedTextField(
-                                        value = topicInput,
-                                        onValueChange = { topicInput = it },
-                                        label = { Text("What are you creating today?") },
-                                        placeholder = { Text("e.g. How to edit Reels 5x faster with one app") },
-                                        minLines = 2,
-                                        maxLines = 4,
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("topic_input")
+                                }
+                            } else {
+                                // Stage 2: Category Mega-Prompt Studio (Story / Facts / Series / Cartoon)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "STAGE 02 · CATEGORY MEGA-PROMPT",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = studio.accentPrimary
                                     )
-
-                                    OptionChipGroup(
-                                        label = "Platform",
-                                        options = platforms,
-                                        selected = selectedPlatform,
-                                        onSelect = { selectedPlatform = it }
+                                    ActiveAiProviderPill(
+                                        step = AiWorkflowStep.SCRIPT_HOOKS,
+                                        config = stepConfigs[AiWorkflowStep.SCRIPT_HOOKS],
+                                        onClick = { onOpenStepApiSettings(AiWorkflowStep.SCRIPT_HOOKS) }
                                     )
+                                }
 
-                                    OptionChipGroup(
-                                        label = "Language",
-                                        options = languages,
-                                        selected = selectedLanguage,
-                                        onSelect = { selectedLanguage = it }
+                                OutlinedTextField(
+                                    value = topicInput,
+                                    onValueChange = { topicInput = it },
+                                    label = { Text("Selected viral idea or custom concept") },
+                                    placeholder = { Text("e.g. A forgotten door under a Marrakech riad") },
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("topic_input")
+                                )
+
+                                // 4 Genre Mega-Prompt Selector: Story / Facts / Series / Cartoon
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "MEGA-PROMPT CATEGORY (قصة · معلومات · مسلسل · كرتون)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-
-                                    OptionChipGroup(
-                                        label = "Style & Duration",
-                                        options = tones,
-                                        selected = selectedTone,
-                                        onSelect = { selectedTone = it }
-                                    )
-
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.horizontalScroll(rememberScrollState())
                                     ) {
-                                        durations.forEach { dur ->
+                                        ContentCategory.entries.forEach { cat ->
                                             FilterChip(
-                                                selected = selectedDuration == dur,
-                                                onClick = { selectedDuration = dur },
-                                                label = { Text(dur, style = MaterialTheme.typography.labelMedium) },
+                                                selected = selectedCategory == cat,
+                                                onClick = { selectedCategory = cat },
+                                                label = {
+                                                    Text(
+                                                        text = "${cat.arabicLabel} · ${cat.shortLabel}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                },
                                                 colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                                )
+                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                                ),
+                                                modifier = Modifier.testTag("category_${cat.name.lowercase()}")
                                             )
                                         }
                                     }
+                                    Surface(
+                                        color = studio.subtleSurface,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, studio.hairline, RoundedCornerShape(12.dp))
+                                    ) {
+                                        Text(
+                                            text = "2026 Mega-Prompt Blueprint: ${selectedCategory.blueprintSummary}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = studio.accentSecondary,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                }
 
-                                    if (aiTaskState is AiTaskState.Error) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.errorContainer,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.fillMaxWidth()
+                                OptionChipGroup(
+                                    label = "Target Social Platform",
+                                    options = platforms,
+                                    selected = selectedPlatform,
+                                    onSelect = { selectedPlatform = it }
+                                )
+
+                                OptionChipGroup(
+                                    label = "Script & Voice Language",
+                                    options = languages,
+                                    selected = selectedLanguage,
+                                    onSelect = { selectedLanguage = it }
+                                )
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                ) {
+                                    durations.forEach { dur ->
+                                        FilterChip(
+                                            selected = selectedDuration == dur,
+                                            onClick = { selectedDuration = dur },
+                                            label = { Text(dur, style = MaterialTheme.typography.labelMedium) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        )
+                                    }
+                                }
+
+                                if (aiTaskState is AiTaskState.Error) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Text(
-                                                    text = aiTaskState.message,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                                TextButton(onClick = onDismissAiError) {
-                                                    Text("Dismiss")
-                                                }
+                                            Text(
+                                                text = aiTaskState.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(onClick = onDismissAiError) {
+                                                Text("Dismiss")
                                             }
                                         }
                                     }
-
-                                    val isGenerating = aiTaskState is AiTaskState.Loading
-                                    Button(
-                                        onClick = {
-                                            onGeneratePack(
-                                                topicInput,
-                                                selectedPlatform,
-                                                selectedTone,
-                                                selectedDuration,
-                                                selectedLanguage
-                                            )
-                                            topicInput = ""
-                                        },
-                                        enabled = !isGenerating && topicInput.isNotBlank(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primary
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(52.dp)
-                                            .testTag("generate_pack_button")
-                                    ) {
-                                        if (isGenerating) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                strokeWidth = 2.dp
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text((aiTaskState as AiTaskState.Loading).label)
-                                        } else {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = stringResource(R.string.action_generate_pack),
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
                                 }
+
+                                val isGenerating = aiTaskState is AiTaskState.Loading
+                                StudioGradientButton(
+                                    text = "Generate Images + Script + Motion Prompts",
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    onClick = {
+                                        onGeneratePack(
+                                            topicInput,
+                                            selectedCategory,
+                                            selectedPlatform,
+                                            selectedDuration,
+                                            selectedLanguage
+                                        )
+                                        topicInput = ""
+                                    },
+                                    enabled = topicInput.isNotBlank(),
+                                    isLoading = isGenerating,
+                                    loadingLabel = (aiTaskState as? AiTaskState.Loading)?.label ?: "Running Mega-Prompt...",
+                                    gradientColors = listOf(studio.buttonGradientStart, studio.buttonGradientEnd),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("generate_pack_button")
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // 2. Search & Status Filter Bar
+            // 3. Projects Workspace Header, Search & Filters
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Your Studio Projects",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        if (!showGenerator) {
-                            TextButton(onClick = { showGenerator = true }) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(stringResource(R.string.action_new_pack))
+                    StudioSectionHeader(
+                        stepCode = "WORKSPACE",
+                        title = "Your Studio Projects",
+                        subtitle = "${allProjects.size} total · $readyProjectsCount ready to publish",
+                        accent = studio.accentPrimary,
+                        trailing = if (!showGenerator) {
+                            {
+                                TextButton(onClick = { showGenerator = true }) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.action_new_pack))
+                                }
                             }
-                        }
-                    }
+                        } else null
+                    )
 
                     OutlinedTextField(
                         value = searchQuery,
@@ -566,7 +658,7 @@ fun StudioHomeScreen(
                 }
             }
 
-            // 3. Projects List / Loading / Error / Empty State
+            // 4. Projects List / Loading / Error / Empty State
             when (projectsState) {
                 is ProjectsUiState.Loading -> {
                     item {
@@ -583,10 +675,10 @@ fun StudioHomeScreen(
 
                 is ProjectsUiState.Error -> {
                     item {
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            ),
+                        StudioGlassCard(
+                            highlighted = true,
+                            accentColor = MaterialTheme.colorScheme.error,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
@@ -660,65 +752,134 @@ fun StudioHomeScreen(
 }
 
 @Composable
+private fun StudioKpiTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    StudioGlassCard(
+        modifier = modifier,
+        cornerRadius = 16.dp,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = accent,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun ContentIdeaCard(
     index: Int,
     idea: ContentIdea,
     onUseIdea: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(14.dp)
-            )
+    val studio = MaterialTheme.studioColors
+    StudioGlassCard(
+        containerColor = studio.subtleSurface,
+        cornerRadius = 16.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "#${index + 1} · ${idea.title}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(6.dp)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Surface(
+                        color = studio.accentSecondary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(7.dp)
+                    ) {
+                        Text(
+                            text = "0${index + 1}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = studio.accentSecondary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
                     Text(
-                        text = idea.estimatedDuration,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        text = idea.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                StudioStatusBadge(
+                    text = "${idea.sourcePlatform} · ${idea.estimatedDuration}",
+                    color = when {
+                        idea.sourcePlatform.contains("Instagram", ignoreCase = true) -> studio.highlight
+                        idea.sourcePlatform.contains("Facebook", ignoreCase = true) -> studio.accentPrimary
+                        else -> studio.warning
+                    }
+                )
+            }
+
+            if (idea.trendSignal.isNotBlank()) {
+                Text(
+                    text = "VIRAL SIGNAL · ${idea.trendSignal}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = studio.success
+                )
             }
 
             if (idea.angle.isNotBlank()) {
                 Text(
-                    text = "Angle: ${idea.angle}",
+                    text = "ANGLE · ${idea.angle}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    color = studio.accentPrimary
                 )
             }
 
             if (idea.hookPreview.isNotBlank()) {
-                Text(
-                    text = "\"${idea.hookPreview}\"",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(22.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(studio.warning)
+                    )
+                    Text(
+                        text = "\"${idea.hookPreview}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
             if (idea.whyItWorks.isNotBlank()) {
@@ -731,14 +892,14 @@ private fun ContentIdeaCard(
 
             OutlinedButton(
                 onClick = onUseIdea,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("use_idea_button_$index")
             ) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Turn into Full Pack")
+                Text("Send to Stage 2 · Mega-Prompt")
             }
         }
     }
@@ -782,28 +943,28 @@ private fun ProjectStudioCard(
     onOpenCover: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
+    val studio = MaterialTheme.studioColors
     val completed = project.completedStepsCount()
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val statusColor = when (project.parsedStatus) {
+        ProjectStatus.READY -> studio.success
+        ProjectStatus.EDITED -> studio.accentSecondary
+        ProjectStatus.FILMED -> studio.warning
+        ProjectStatus.SCRIPTED -> studio.accentPrimary
+        ProjectStatus.IDEA -> studio.accentSecondary
+    }
 
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
+    StudioGlassCard(
+        highlighted = isSelected,
+        accentColor = studio.accentPrimary,
+        cornerRadius = 20.dp,
+        onClick = onSelect,
         modifier = Modifier
             .fillMaxWidth()
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = RoundedCornerShape(18.dp)
-            )
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onSelect)
             .testTag("project_card_${project.id}")
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.Top,
@@ -817,7 +978,7 @@ private fun ProjectStudioCard(
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(7.dp)
                         ) {
                             Text(
                                 text = project.platform,
@@ -826,27 +987,20 @@ private fun ProjectStudioCard(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "${project.targetDuration} · ${project.parsedStatus.label}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
+                        StudioStatusBadge(
+                            text = "${project.targetDuration} · ${project.parsedStatus.label}",
+                            color = statusColor
+                        )
                         if (isSelected) {
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = "Active project",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = studio.accentPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = project.title,
                         style = MaterialTheme.typography.titleLarge,
@@ -865,40 +1019,49 @@ private fun ProjectStudioCard(
             }
 
             if (project.selectedHook.isNotBlank()) {
-                Text(
-                    text = "Hook: \"${project.selectedHook}\"",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(studio.subtleSurface)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(studio.warning)
+                    )
+                    Text(
+                        text = "\"${project.selectedHook}\"",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Pipeline Progress",
+                        text = "PRODUCTION PIPELINE",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "$completed/5 steps",
+                        text = "$completed/5 DONE",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = if (completed == 5) studio.success else studio.accentSecondary
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { completed / 5f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
+                PipelineProgressSegments(completedSteps = completed)
             }
 
             Row(
@@ -930,16 +1093,19 @@ private fun ProjectStudioCard(
 
 @Composable
 private fun QuickJumpButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val studio = MaterialTheme.studioColors
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.height(48.dp)
+        shape = RoundedCornerShape(12.dp),
+        color = studio.subtleSurface,
+        modifier = modifier
+            .height(48.dp)
+            .border(1.dp, studio.hairline, RoundedCornerShape(12.dp))
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -949,7 +1115,7 @@ private fun QuickJumpButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = studio.accentPrimary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -967,11 +1133,7 @@ private fun EmptyStudioState(
     hasAnyProjects: Boolean,
     onStartPack: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
+    StudioGlassCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -985,8 +1147,8 @@ private fun EmptyStudioState(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .height(158.dp)
+                    .clip(RoundedCornerShape(16.dp))
             )
             Text(
                 text = if (hasAnyProjects) "No matching projects" else "Your studio is ready",
@@ -1002,11 +1164,12 @@ private fun EmptyStudioState(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!hasAnyProjects) {
-                Button(onClick = onStartPack) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Create First Pack")
-                }
+                StudioGradientButton(
+                    text = "Create First Pack",
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onStartPack,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

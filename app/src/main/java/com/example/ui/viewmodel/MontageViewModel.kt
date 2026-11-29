@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.ai.CreatorAiRepository
 import com.example.data.model.VideoClipSegment
+import com.example.media.GeneratedVoiceover
 import com.example.media.VideoMontageEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -52,6 +53,43 @@ class MontageViewModel(
 
     private val _targetHeight = MutableStateFlow(1080)
     val targetHeight: StateFlow<Int> = _targetHeight.asStateFlow()
+
+    private val _voiceoverAudio = MutableStateFlow<GeneratedVoiceover?>(null)
+    val voiceoverAudio: StateFlow<GeneratedVoiceover?> = _voiceoverAudio.asStateFlow()
+
+    private val _muteClipsWithVoiceover = MutableStateFlow(false)
+    val muteClipsWithVoiceover: StateFlow<Boolean> = _muteClipsWithVoiceover.asStateFlow()
+
+    fun loadProducedAssets(
+        videoFiles: List<File>,
+        voiceover: GeneratedVoiceover?,
+        replaceExisting: Boolean = true
+    ) {
+        viewModelScope.launch {
+            if (videoFiles.isNotEmpty()) {
+                val inspected = videoFiles.filter { it.exists() && it.length() > 0L }
+                    .map { file -> montageEngine.inspectClip(Uri.fromFile(file)) }
+                if (inspected.isNotEmpty()) {
+                    _clips.update { existing ->
+                        if (replaceExisting) inspected else existing + inspected
+                    }
+                    _activeClipId.value = inspected.first().id
+                }
+            }
+            if (voiceover != null) {
+                _voiceoverAudio.value = voiceover
+            }
+            _exportState.value = ExportUiState.Idle
+        }
+    }
+
+    fun clearVoiceoverAudio() {
+        _voiceoverAudio.value = null
+    }
+
+    fun toggleMuteClipsWithVoiceover() {
+        _muteClipsWithVoiceover.update { !it }
+    }
 
     fun addPickedVideos(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -166,6 +204,8 @@ class MontageViewModel(
         montageEngine.startExport(
             clips = currentClips,
             targetHeight = _targetHeight.value,
+            voiceoverFile = _voiceoverAudio.value?.file,
+            muteClipsWhenVoiceover = _muteClipsWithVoiceover.value,
             onProgress = { pct ->
                 _exportState.value = ExportUiState.Exporting(pct.coerceIn(0, 100))
             },

@@ -41,9 +41,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -88,6 +85,12 @@ import com.example.data.model.VideoClipSegment
 import com.example.data.settings.AiWorkflowStep
 import com.example.data.settings.StepProviderConfig
 import com.example.ui.components.ActiveAiProviderPill
+import com.example.ui.components.StudioGlassCard
+import com.example.ui.components.StudioGradientButton
+import com.example.ui.components.StudioSectionHeader
+import com.example.ui.components.StudioStatusBadge
+import com.example.ui.components.StudioTimelineWaveform
+import com.example.ui.theme.studioColors
 import com.example.ui.viewmodel.ExportUiState
 import com.example.ui.viewmodel.MontagePlanState
 import com.example.ui.viewmodel.MontageViewModel
@@ -104,11 +107,14 @@ fun MontageLabScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val studio = MaterialTheme.studioColors
     val clips by montageViewModel.clips.collectAsStateWithLifecycle()
     val activeClipId by montageViewModel.activeClipId.collectAsStateWithLifecycle()
     val exportState by montageViewModel.exportState.collectAsStateWithLifecycle()
     val montagePlanState by montageViewModel.montagePlanState.collectAsStateWithLifecycle()
     val targetHeight by montageViewModel.targetHeight.collectAsStateWithLifecycle()
+    val voiceoverAudio by montageViewModel.voiceoverAudio.collectAsStateWithLifecycle()
+    val muteClipsWithVoiceover by montageViewModel.muteClipsWithVoiceover.collectAsStateWithLifecycle()
 
     val activeClip = clips.firstOrNull { it.id == activeClipId } ?: clips.firstOrNull()
 
@@ -170,81 +176,102 @@ fun MontageLabScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 820.dp)
+                .widthIn(max = 860.dp)
                 .align(Alignment.TopCenter),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Live Video Preview & Picker Header
+            // 1. Cinema NLE Monitor & Media Picker
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth()
+                StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text("Montage & Cut Lab", style = MaterialTheme.typography.titleLarge)
-                                Text(
-                                    text = if (clips.isEmpty()) {
-                                        "Pick clips to trim, speed-tune & export"
-                                    } else {
-                                        "${clips.size} clips · Total ${formatSeconds(totalDurationMs)}"
+                        StudioSectionHeader(
+                            stepCode = "NLE LAB",
+                            title = "Montage & Cut Lab",
+                            subtitle = if (clips.isEmpty()) {
+                                "Import clips to trim, speed-tune & export MP4"
+                            } else {
+                                "${clips.size} clips · Sequence ${formatSeconds(totalDurationMs)}"
+                            },
+                            accent = studio.accentSecondary,
+                            trailing = {
+                                Button(
+                                    onClick = {
+                                        videoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                        )
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.testTag("pick_clips_button")
+                                ) {
+                                    Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.action_pick_clips))
+                                }
                             }
-
-                            Button(
-                                onClick = {
-                                    videoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                    )
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.testTag("pick_clips_button")
-                            ) {
-                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.action_pick_clips))
-                            }
-                        }
+                        )
 
                         if (activeClip != null) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    PlayerView(ctx).apply {
-                                        player = exoPlayer
-                                        useController = true
-                                    }
-                                },
-                                update = { view ->
-                                    if (view.player !== exoPlayer) {
-                                        view.player = exoPlayer
-                                    }
-                                },
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.Black)
-                            )
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
+                                    .background(studio.cinemaBackdrop)
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        PlayerView(ctx).apply {
+                                            player = exoPlayer
+                                            useController = true
+                                        }
+                                    },
+                                    update = { view ->
+                                        if (view.player !== exoPlayer) {
+                                            view.player = exoPlayer
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    StudioStatusBadge(
+                                        text = "${targetHeight}p",
+                                        color = Color(0xFF5EEAD4)
+                                    )
+                                    if (activeClip.speed != 1.0f) {
+                                        StudioStatusBadge(
+                                            text = "${activeClip.speed}x",
+                                            color = Color(0xFFFBBF24)
+                                        )
+                                    }
+                                    if (activeClip.muteAudio) {
+                                        StudioStatusBadge(
+                                            text = "MUTED",
+                                            color = Color(0xFFFB7185)
+                                        )
+                                    }
+                                }
+                            }
                         } else {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(170.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .height(184.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(studio.subtleSurface)
+                                    .border(1.dp, studio.hairline, RoundedCornerShape(16.dp))
                                     .clickable {
                                         videoPickerLauncher.launch(
                                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
@@ -252,21 +279,31 @@ fun MontageLabScreen(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Movie,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        color = studio.accentSecondary.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.size(52.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Movie,
+                                                contentDescription = null,
+                                                tint = studio.accentSecondary,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = "Tap 'Pick Clips' to import raw videos",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Zero storage permissions needed",
+                                        text = "Zero storage permissions needed · Up to 10 clips",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -277,13 +314,12 @@ fun MontageLabScreen(
                 }
             }
 
-            // 2. Active Clip Trim, Speed & Mute Controls
+            // 2. Waveform Timeline, Trim, Speed & Audio Controls
             if (activeClip != null) {
                 item {
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier.fillMaxWidth()
+                    StudioGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 20.dp
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
@@ -295,20 +331,25 @@ fun MontageLabScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Trim: ${activeClip.displayName}",
+                                    text = "TRIM · ${activeClip.displayName}",
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Text(
+                                StudioStatusBadge(
                                     text = "${formatSeconds(activeClip.startMs)} -> ${formatSeconds(activeClip.endMs)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    color = studio.accentSecondary
                                 )
                             }
 
                             val maxMs = activeClip.durationMs.coerceAtLeast(1000L).toFloat()
+                            StudioTimelineWaveform(
+                                seedKey = activeClip.id,
+                                startFraction = activeClip.startMs / maxMs,
+                                endFraction = activeClip.endMs / maxMs
+                            )
+
                             RangeSlider(
                                 value = activeClip.startMs.toFloat()..activeClip.endMs.toFloat(),
                                 onValueChange = { range ->
@@ -322,7 +363,11 @@ fun MontageLabScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
-                            Text("Playback Speed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "PLAYBACK SPEED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -336,16 +381,24 @@ fun MontageLabScreen(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Surface(
+                                color = studio.subtleSurface,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, studio.hairline, RoundedCornerShape(12.dp))
                             ) {
-                                Text("Mute Original Audio", style = MaterialTheme.typography.bodyMedium)
-                                Switch(
-                                    checked = activeClip.muteAudio,
-                                    onCheckedChange = { montageViewModel.toggleClipMute(activeClip.id) }
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Mute Original Audio", style = MaterialTheme.typography.bodyMedium)
+                                    Switch(
+                                        checked = activeClip.muteAudio,
+                                        onCheckedChange = { montageViewModel.toggleClipMute(activeClip.id) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -355,7 +408,12 @@ fun MontageLabScreen(
             // 3. Timeline Sequence Queue
             if (clips.isNotEmpty()) {
                 item {
-                    Text("Timeline Sequence", style = MaterialTheme.typography.titleMedium)
+                    StudioSectionHeader(
+                        stepCode = "TRACK",
+                        title = "Timeline Sequence",
+                        subtitle = "${clips.size} active clips",
+                        accent = studio.accentPrimary
+                    )
                 }
                 itemsIndexed(clips, key = { _, item -> item.id }) { index, clip ->
                     TimelineClipRow(
@@ -373,38 +431,26 @@ fun MontageLabScreen(
 
             // 4. AI Auto-Cut & Pacing Assistant
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth()
+                StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary
+                        StudioSectionHeader(
+                            stepCode = "AI CUT",
+                            title = "Pacing & SFX Assistant",
+                            accent = studio.warning,
+                            trailing = {
+                                ActiveAiProviderPill(
+                                    step = AiWorkflowStep.MONTAGE_CUT,
+                                    config = montageStepConfig,
+                                    onClick = { onOpenApiSettings(AiWorkflowStep.MONTAGE_CUT) }
                                 )
-                                Text("AI Cut & Pacing Assistant", style = MaterialTheme.typography.titleMedium)
                             }
-                            ActiveAiProviderPill(
-                                step = AiWorkflowStep.MONTAGE_CUT,
-                                config = montageStepConfig,
-                                onClick = { onOpenApiSettings(AiWorkflowStep.MONTAGE_CUT) }
-                            )
-                        }
+                        )
 
                         OutlinedButton(
                             onClick = {
@@ -419,6 +465,7 @@ fun MontageLabScreen(
                                 )
                             },
                             enabled = montagePlanState !is MontagePlanState.Loading,
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("generate_cut_plan_button")
@@ -436,11 +483,18 @@ fun MontageLabScreen(
 
                         when (val plan = montagePlanState) {
                             is MontagePlanState.Success -> {
-                                Text(
-                                    text = plan.planText,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Surface(
+                                    color = studio.subtleSurface,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = plan.planText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
                             }
                             is MontagePlanState.Error -> {
                                 Text(
@@ -452,11 +506,18 @@ fun MontageLabScreen(
                             else -> {
                                 val savedNotes = activeProject?.editingNotes.orEmpty()
                                 if (savedNotes.isNotBlank()) {
-                                    Text(
-                                        text = savedNotes,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Surface(
+                                        color = studio.subtleSurface,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = savedNotes,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -464,18 +525,77 @@ fun MontageLabScreen(
                 }
             }
 
-            // 5. Real MP4 Export & Share Section
+            // 5. Real MP4 Render & Share Suite (Video Sequence + Optional Stage 3 Voiceover)
             item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier.fillMaxWidth()
+                StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 20.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Export Final Montage (MP4)", style = MaterialTheme.typography.titleMedium)
+                        StudioSectionHeader(
+                            stepCode = "STAGE 04",
+                            title = "Export Final Video",
+                            subtitle = if (voiceoverAudio != null) {
+                                "Video scenes + Stage 3 voiceover audio mix"
+                            } else {
+                                "Hardware-accelerated MP4 output"
+                            },
+                            accent = studio.success
+                        )
+
+                        if (voiceoverAudio != null) {
+                            val vo = voiceoverAudio!!
+                            Surface(
+                                color = studio.success.copy(alpha = 0.1f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, studio.success.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            StudioStatusBadge(text = "VOICEOVER TRACK ATTACHED", color = studio.success)
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = "${vo.languageUsed} · ${formatSeconds(vo.durationMs)}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        IconButton(onClick = { montageViewModel.clearVoiceoverAudio() }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove voiceover track")
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Mute original clip audio under voiceover",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Switch(
+                                            checked = muteClipsWithVoiceover,
+                                            onCheckedChange = { montageViewModel.toggleMuteClipsWithVoiceover() }
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(720 to "720p Fast", 1080 to "1080p HD").forEach { (h, label) ->
@@ -495,14 +615,18 @@ fun MontageLabScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text("Rendering MP4...", style = MaterialTheme.typography.bodySmall)
-                                        Text("${state.progressPercent}%", style = MaterialTheme.typography.labelMedium)
+                                        Text("${state.progressPercent}%", style = MaterialTheme.typography.labelMedium, color = studio.accentSecondary)
                                     }
                                     LinearProgressIndicator(
                                         progress = { state.progressPercent / 100f },
-                                        modifier = Modifier.fillMaxWidth()
+                                        color = studio.accentSecondary,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(4.dp))
                                     )
                                     OutlinedButton(
                                         onClick = { montageViewModel.cancelExport() },
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -514,9 +638,11 @@ fun MontageLabScreen(
 
                             is ExportUiState.Completed -> {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                                    color = studio.success.copy(alpha = 0.11f),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, studio.success.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(12.dp),
@@ -525,7 +651,7 @@ fun MontageLabScreen(
                                         Icon(
                                             Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.secondary
+                                            tint = studio.success
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
@@ -546,6 +672,7 @@ fun MontageLabScreen(
                                     OutlinedButton(
                                         onClick = { montageViewModel.saveExportToGallery(state.file) },
                                         enabled = !state.savedToGallery,
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -554,6 +681,7 @@ fun MontageLabScreen(
                                     }
                                     Button(
                                         onClick = { shareVideoFile(context, state.file) },
+                                        shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -575,20 +703,15 @@ fun MontageLabScreen(
                         }
 
                         if (exportState !is ExportUiState.Exporting) {
-                            Button(
+                            StudioGradientButton(
+                                text = stringResource(R.string.action_export_mp4),
+                                icon = Icons.Rounded.Add,
                                 onClick = { montageViewModel.startExport() },
                                 enabled = clips.isNotEmpty(),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
                                     .testTag("export_mp4_button")
-                            ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.action_export_mp4), fontWeight = FontWeight.Bold)
-                            }
+                            )
                         }
                     }
                 }
@@ -608,18 +731,13 @@ private fun TimelineClipRow(
     onMoveDown: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                shape = RoundedCornerShape(14.dp)
-            )
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onSelect)
+    val studio = MaterialTheme.studioColors
+    StudioGlassCard(
+        highlighted = isSelected,
+        accentColor = studio.accentPrimary,
+        cornerRadius = 16.dp,
+        onClick = onSelect,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
@@ -631,15 +749,15 @@ private fun TimelineClipRow(
                     contentDescription = clip.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(width = 72.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(width = 76.dp, height = 50.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(width = 72.dp, height = 48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        .size(width = 76.dp, height = 50.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(studio.subtleSurface),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.Movie, contentDescription = null)
@@ -650,7 +768,7 @@ private fun TimelineClipRow(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${index + 1}. ${clip.displayName}",
+                    text = "0${index + 1} · ${clip.displayName}",
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -659,7 +777,7 @@ private fun TimelineClipRow(
                     text = "${formatSeconds(clip.trimmedDurationMs)} · ${clip.speed}x" +
                         if (clip.muteAudio) " · Muted" else "",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = studio.accentSecondary
                 )
             }
 

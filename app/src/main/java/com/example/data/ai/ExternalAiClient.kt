@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import com.example.data.settings.AiProvider
+import com.example.data.settings.AiWorkflowStep
 import com.example.data.settings.StepProviderConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 class ExternalAiClient {
@@ -30,7 +32,8 @@ class ExternalAiClient {
         config: StepProviderConfig,
         systemPrompt: String,
         userPrompt: String,
-        expectJson: Boolean = false
+        expectJson: Boolean = false,
+        enableGoogleSearch: Boolean = false
     ): String = withContext(Dispatchers.IO) {
         val key = config.apiKey.trim()
         require(key.isNotEmpty()) {
@@ -67,6 +70,24 @@ class ExternalAiClient {
                 extraHeaders = mapOf("X-Title" to "ClipAgent")
             )
 
+            AiProvider.HUGGINGFACE -> callOpenAiCompatible(
+                endpointUrl = "https://router.huggingface.co/v1/chat/completions",
+                apiKey = key,
+                model = model,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                expectJson = false
+            )
+
+            AiProvider.TOGETHER -> callOpenAiCompatible(
+                endpointUrl = "https://api.together.xyz/v1/chat/completions",
+                apiKey = key,
+                model = model,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                expectJson = expectJson
+            )
+
             AiProvider.CUSTOM_OPENAI -> {
                 val base = validateHttpsBaseUrl(config.customBaseUrl)
                 val endpoint = if (base.endsWith("/chat/completions")) {
@@ -96,7 +117,8 @@ class ExternalAiClient {
                 model = model,
                 systemPrompt = systemPrompt,
                 userPrompt = userPrompt,
-                expectJson = expectJson
+                expectJson = expectJson,
+                enableGoogleSearch = enableGoogleSearch
             )
 
             AiProvider.BUILTIN_FIREBASE -> error("Built-in Firebase provider must be routed through Firebase.ai")
@@ -169,38 +191,145 @@ class ExternalAiClient {
                     CoverAspect.LANDSCAPE_16_9 -> "16:9"
                     CoverAspect.SQUARE_1_1 -> "1:1"
                 }
-                val payload = JSONObject().apply {
-                    put("instances", JSONArray().put(JSONObject().put("prompt", prompt)))
-                    put(
-                        "parameters",
-                        JSONObject().apply {
-                            put("sampleCount", 1)
-                            put("aspectRatio", ratioStr)
+                if (model.contains("imagen", ignoreCase = true)) {
+                    val payload = JSONObject().apply {
+                        put("instances", JSONArray().put(JSONObject().put("prompt", prompt)))
+                        put(
+                            "parameters",
+                            JSONObject().apply {
+                                put("sampleCount", 1)
+                                put("aspectRatio", ratioStr)
+                            }
+                        )
+                    }
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:predict"
+                    val request = Request.Builder()
+                        .url(url)
+                        .addHeader("x-goog-api-key", key)
+                        .post(payload.toString().toRequestBody(jsonMediaType))
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        val bodyStr = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException(parseErrorMessage("Gemini Image", response.code, bodyStr))
                         }
-                    )
+                        val pred = JSONObject(bodyStr).getJSONArray("predictions").getJSONObject(0)
+                        val b64 = pred.getString("bytesBase64Encoded")
+                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: throw IllegalStateException("Failed to decode Gemini image.")
+                    }
+                } else {
+                    val aspectHintPrompt = "$prompt. Target aspect ratio: $ratioStr."
+                    val payload = JSONObject().apply {
+                        put(
+                            "contents",
+                            JSONArray().put(
+                                JSONObject().put(
+                                    "parts",
+                                    JSONArray().put(JSONObject().put("text", aspectHintPrompt))
+                                )
+                            )
+                        )
+                        put(
+                            "generationConfig",
+                            JSONObject().put("responseModalities", JSONArray().put("TEXT").put("IMAGE"))
+                        )
+                    }
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+                    val request = Request.Builder()
+                        .url(url)
+                        .addHeader("x-goog-api-key", key)
+                        .post(payload.toString().toRequestBody(jsonMediaType))
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        val bodyStr = response.body?.string().orEmpty()
+                        if (!response.isSuccessful) {
+                            throw IllegalStateException(parseErrorMessage("Gemini Image", response.code, bodyStr))
+                        }
+                        val candidates = JSONObject(bodyStr).optJSONArray("candidates")
+                            ?: throw IllegalStateException("Gemini did not return image candidates.")
+                        val parts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts")
+                        for (i in 0 until parts.length()) {
+                            val inlineData = parts.optJSONObject(i)?.optJSONObject("inlineData")
+                            val b64 = inlineData?.optString("data").orEmpty()
+                            if (b64.isNotBlank()) {
+                                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                                return@withContext BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    ?: throw IllegalStateException("Failed to decode Gemini image.")
+                            }
+                        }
+                        throw IllegalStateException("Gemini model '$model' did not return an image. Try gemini-2.0-flash-preview-image-generation or imagen-3.0-generate-002.")
+                    }
                 }
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:predict"
+            }
+
+            AiProvider.HUGGINGFACE -> {
+                val safeModel = model.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+                val payload = JSONObject().apply {
+                    put("inputs", "$prompt (${aspect.label})")
+                }
                 val request = Request.Builder()
-                    .url(url)
-                    .addHeader("x-goog-api-key", key)
+                    .url("https://router.huggingface.co/hf-inference/models/$safeModel")
+                    .addHeader("Authorization", "Bearer $key")
+                    .post(payload.toString().toRequestBody(jsonMediaType))
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val bytes = response.body?.bytes() ?: ByteArray(0)
+                    if (!response.isSuccessful) {
+                        val errText = bytes.toString(Charsets.UTF_8)
+                        throw IllegalStateException(parseErrorMessage("Hugging Face", response.code, errText))
+                    }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: throw IllegalStateException("Failed to decode Hugging Face image.")
+                }
+            }
+
+            AiProvider.TOGETHER -> {
+                val (width, height) = when (aspect) {
+                    CoverAspect.VERTICAL_9_16 -> 768 to 1344
+                    CoverAspect.LANDSCAPE_16_9 -> 1344 to 768
+                    CoverAspect.SQUARE_1_1 -> 1024 to 1024
+                }
+                val payload = JSONObject().apply {
+                    put("model", model)
+                    put("prompt", prompt)
+                    put("width", width)
+                    put("height", height)
+                    put("n", 1)
+                    put("response_format", "b64_json")
+                }
+                val request = Request.Builder()
+                    .url("https://api.together.xyz/v1/images/generations")
+                    .addHeader("Authorization", "Bearer $key")
                     .post(payload.toString().toRequestBody(jsonMediaType))
                     .build()
 
                 client.newCall(request).execute().use { response ->
                     val bodyStr = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        throw IllegalStateException(parseErrorMessage("Gemini Image", response.code, bodyStr))
+                        throw IllegalStateException(parseErrorMessage("Together AI", response.code, bodyStr))
                     }
-                    val pred = JSONObject(bodyStr).getJSONArray("predictions").getJSONObject(0)
-                    val b64 = pred.getString("bytesBase64Encoded")
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: throw IllegalStateException("Failed to decode Gemini image.")
+                    val data = JSONObject(bodyStr).getJSONArray("data").getJSONObject(0)
+                    val b64 = data.optString("b64_json")
+                    if (b64.isNotBlank()) {
+                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                        return@withContext BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            ?: throw IllegalStateException("Failed to decode Together AI image.")
+                    }
+                    val imageUrl = data.optString("url")
+                    if (imageUrl.isNotBlank()) {
+                        return@withContext downloadBitmap(imageUrl)
+                    }
+                    throw IllegalStateException("Together AI did not return image data.")
                 }
             }
 
             else -> throw IllegalArgumentException(
-                "${config.provider.displayName} does not support image generation. Switch Cover Studio to Built-in AI, OpenAI, or Gemini Key."
+                "${config.provider.displayName} does not support image generation. Choose Built-in AI, Gemini Key, Hugging Face, Together AI, or OpenAI."
             )
         }
     }
@@ -213,25 +342,35 @@ class ExternalAiClient {
             if (config.apiKey.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("Enter an API key first."))
             }
-            if (config.step == com.example.data.settings.AiWorkflowStep.COVER_ART && !config.provider.supportsImage) {
+            if (config.step == AiWorkflowStep.COVER_ART && !config.provider.supportsImage) {
                 return@withContext Result.failure(
                     IllegalArgumentException("Selected provider does not support Cover Art image generation.")
                 )
             }
-            if (config.step == com.example.data.settings.AiWorkflowStep.COVER_ART) {
-                // Validate key format/endpoint quickly for image step without burning image credits
+            if (config.step == AiWorkflowStep.COVER_ART) {
                 val model = config.modelId.trim().ifBlank { config.provider.defaultImageModel }
-                if (config.provider == AiProvider.OPENAI) {
-                    val req = Request.Builder()
+                val key = config.apiKey.trim()
+                val reqBuilder = when (config.provider) {
+                    AiProvider.OPENAI -> Request.Builder()
                         .url("https://api.openai.com/v1/models")
-                        .addHeader("Authorization", "Bearer ${config.apiKey.trim()}")
-                        .get()
-                        .build()
-                    client.newCall(req).execute().use { resp ->
+                        .addHeader("Authorization", "Bearer $key")
+                    AiProvider.GEMINI_API -> Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=10")
+                        .addHeader("x-goog-api-key", key)
+                    AiProvider.HUGGINGFACE -> Request.Builder()
+                        .url("https://router.huggingface.co/v1/models")
+                        .addHeader("Authorization", "Bearer $key")
+                    AiProvider.TOGETHER -> Request.Builder()
+                        .url("https://api.together.xyz/v1/models")
+                        .addHeader("Authorization", "Bearer $key")
+                    else -> null
+                }
+                if (reqBuilder != null) {
+                    client.newCall(reqBuilder.get().build()).execute().use { resp ->
                         if (!resp.isSuccessful) {
                             val body = resp.body?.string().orEmpty()
                             return@withContext Result.failure(
-                                IllegalStateException(parseErrorMessage("OpenAI", resp.code, body))
+                                IllegalStateException(parseErrorMessage(config.provider.shortBadge, resp.code, body))
                             )
                         }
                     }
@@ -285,6 +424,33 @@ class ExternalAiClient {
                     label = "OpenRouter"
                 )
 
+                AiProvider.HUGGINGFACE -> {
+                    if (config.step == AiWorkflowStep.COVER_ART) {
+                        // Validate token against HF router, then return curated fast free FLUX/SDXL image models
+                        fetchOpenAiStyleModels(
+                            url = "https://router.huggingface.co/v1/models",
+                            apiKey = key,
+                            label = "Hugging Face"
+                        )
+                        listOf(
+                            "black-forest-labs/FLUX.1-schnell",
+                            "black-forest-labs/FLUX.1-dev",
+                            "stabilityai/stable-diffusion-xl-base-1.0"
+                        )
+                    } else {
+                        fetchOpenAiStyleModels(
+                            url = "https://router.huggingface.co/v1/models",
+                            apiKey = key,
+                            label = "Hugging Face"
+                        )
+                    }
+                }
+
+                AiProvider.TOGETHER -> fetchTogetherModels(
+                    apiKey = key,
+                    imageOnly = config.step == AiWorkflowStep.COVER_ART
+                )
+
                 AiProvider.CUSTOM_OPENAI -> {
                     val base = validateHttpsBaseUrl(config.customBaseUrl).trimEnd('/')
                     fetchOpenAiStyleModels(url = "$base/models", apiKey = key, label = "Custom API")
@@ -311,9 +477,15 @@ class ExternalAiClient {
                         val obj = arr.optJSONObject(i) ?: return@mapNotNull null
                         val name = obj.optString("name").removePrefix("models/")
                         val methods = obj.optJSONArray("supportedGenerationMethods")
-                        val supportsGenerate = methods == null ||
-                            (0 until methods.length()).any { methods.optString(it) == "generateContent" }
-                        name.takeIf { it.isNotBlank() && supportsGenerate }
+                        val supportsStep = if (config.step == AiWorkflowStep.COVER_ART) {
+                            (methods != null && (0 until methods.length()).any { methods.optString(it) == "predict" }) ||
+                                name.contains("imagen", ignoreCase = true) ||
+                                name.contains("image", ignoreCase = true)
+                        } else {
+                            methods == null ||
+                                (0 until methods.length()).any { methods.optString(it) == "generateContent" }
+                        }
+                        name.takeIf { it.isNotBlank() && supportsStep }
                     }
                 }
 
@@ -327,6 +499,36 @@ class ExternalAiClient {
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private fun fetchTogetherModels(apiKey: String, imageOnly: Boolean): List<String> {
+        val request = Request.Builder()
+            .url("https://api.together.xyz/v1/models")
+            .addHeader("Authorization", "Bearer $apiKey")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw IllegalStateException(parseErrorMessage("Together AI", response.code, body))
+            }
+            val arr = if (body.trimStart().startsWith("[")) {
+                JSONArray(body)
+            } else {
+                JSONObject(body).optJSONArray("data") ?: JSONArray()
+            }
+            return (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = obj.optString("id")
+                val type = obj.optString("type").lowercase()
+                val matches = if (imageOnly) {
+                    type == "image" || id.contains("flux", ignoreCase = true)
+                } else {
+                    type.isEmpty() || type == "chat" || type == "language"
+                }
+                id.takeIf { it.isNotBlank() && matches }
+            }
         }
     }
 
@@ -440,7 +642,8 @@ class ExternalAiClient {
         model: String,
         systemPrompt: String,
         userPrompt: String,
-        expectJson: Boolean
+        expectJson: Boolean,
+        enableGoogleSearch: Boolean = false
     ): String {
         val payload = JSONObject().apply {
             put(
@@ -453,7 +656,9 @@ class ExternalAiClient {
                     JSONObject().put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
                 )
             )
-            if (expectJson) {
+            if (enableGoogleSearch) {
+                put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+            } else if (expectJson) {
                 put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
             }
         }
@@ -515,6 +720,7 @@ class ExternalAiClient {
         val extracted = try {
             val json = JSONObject(body)
             json.optJSONObject("error")?.optString("message")
+                ?: json.optString("error").takeIf { it.isNotBlank() && !it.startsWith("{") }
                 ?: json.optString("message")
         } catch (_: Exception) {
             null

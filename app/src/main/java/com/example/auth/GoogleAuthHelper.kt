@@ -7,6 +7,7 @@ import android.util.Patterns
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.example.ui.theme.studioColors
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -320,11 +322,20 @@ fun AuthScreen(
         }
     }
 
-    Scaffold { innerPadding ->
+    val studio = MaterialTheme.studioColors
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            studio.accentPrimary.copy(alpha = if (studio.isDark) 0.14f else 0.08f),
+                            studio.accentSecondary.copy(alpha = if (studio.isDark) 0.08f else 0.04f),
+                            MaterialTheme.colorScheme.background
+                        )
+                    )
+                )
                 .padding(innerPadding)
         ) {
             Column(
@@ -332,16 +343,22 @@ fun AuthScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .imePadding()
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
                     .widthIn(max = 560.dp)
                     .align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // Cinema Showcase Banner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(176.dp)
+                        .height(196.dp)
                         .clip(RoundedCornerShape(24.dp))
+                        .border(
+                            width = 1.dp,
+                            color = studio.hairline,
+                            shape = RoundedCornerShape(24.dp)
+                        )
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.img_studio_hero),
@@ -355,8 +372,8 @@ fun AuthScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        Color.Transparent,
-                                        MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+                                        Color.Black.copy(alpha = 0.14f),
+                                        Color(0xFF0F172A).copy(alpha = 0.88f)
                                     )
                                 )
                             )
@@ -364,47 +381,42 @@ fun AuthScreen(
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(16.dp)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(8.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "ALL-IN-ONE CREATOR STUDIO",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            com.example.ui.components.ClipAgentBrandMark()
+                            com.example.ui.components.StudioStatusBadge(
+                                text = "CREATOR STUDIO OS",
+                                color = Color(0xFF5EEAD4),
+                                pulsing = true
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Idea Lab · Teleprompter · MP4 Cut · AI Cover Studio",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.84f)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "Idea Lab, Scripts, Teleprompter, Montage & Cover Art in one mobile studio.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Email & Password Auth Card
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
+                // Glass Auth Card
+                com.example.ui.components.StudioGlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -586,38 +598,20 @@ fun AuthScreen(
                             }
                         }
 
-                        Button(
+                        com.example.ui.components.StudioGradientButton(
+                            text = if (isCreateAccountMode) {
+                                stringResource(R.string.create_account)
+                            } else {
+                                stringResource(R.string.sign_in_with_email)
+                            },
                             onClick = { submitEmailAuth() },
                             enabled = !anyLoading,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            ),
+                            isLoading = isEmailLoading,
+                            loadingLabel = if (isCreateAccountMode) "Creating account..." else "Signing in...",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
                                 .testTag("email_auth_submit_button")
-                        ) {
-                            if (isEmailLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(if (isCreateAccountMode) "Creating account..." else "Signing in...")
-                            } else {
-                                Text(
-                                    text = if (isCreateAccountMode) {
-                                        stringResource(R.string.create_account)
-                                    } else {
-                                        stringResource(R.string.sign_in_with_email)
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -680,7 +674,7 @@ fun AuthScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 FeaturePillarRow(
                     icon = Icons.Rounded.AutoAwesome,
@@ -707,7 +701,7 @@ fun AuthScreen(
                     icon = Icons.Rounded.Image,
                     title = "AI Cover Studio & Cloud Sync",
                     subtitle = "Generate 9:16 / 16:9 covers and sync every project safely to your account",
-                    accent = MaterialTheme.colorScheme.primary
+                    accent = studio.success
                 )
             }
         }
@@ -721,19 +715,16 @@ private fun FeaturePillarRow(
     subtitle: String,
     accent: Color
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth()
+    com.example.ui.components.StudioGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 16.dp
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                color = accent.copy(alpha = 0.16f),
+                color = accent.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.size(44.dp)
             ) {
@@ -742,7 +733,7 @@ private fun FeaturePillarRow(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accent,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

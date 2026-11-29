@@ -1,11 +1,15 @@
 package com.example.data.ai
 
 import android.graphics.Bitmap
+import com.example.data.model.CameraMotionType
 import com.example.data.model.GeneratedContentPack
+import com.example.data.model.ProductionScene
 import com.example.data.settings.AiProvider
 import com.example.data.settings.AiSettingsStore
 import com.example.data.settings.AiWorkflowStep
+import com.example.data.settings.ContentCategory
 import com.example.data.settings.ContentIdea
+import com.example.data.settings.GroundingSource
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.AspectRatio
@@ -14,6 +18,7 @@ import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.ImageSize
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -32,23 +37,6 @@ class CreatorAiRepository(
     private val externalClient: ExternalAiClient = ExternalAiClient()
 ) {
 
-    private val ideaListSchema = Schema.obj(
-        properties = mapOf(
-            "ideas" to Schema.array(
-                items = Schema.obj(
-                    properties = mapOf(
-                        "title" to Schema.string(description = "Catchy video topic title"),
-                        "hookPreview" to Schema.string(description = "Opening 3-second hook line"),
-                        "angle" to Schema.string(description = "Unique storytelling or tutorial angle"),
-                        "whyItWorks" to Schema.string(description = "Brief retention/virality reason"),
-                        "estimatedDuration" to Schema.string(description = "Recommended duration like 30s, 60s, or 3m")
-                    )
-                ),
-                description = "5 distinct, high-retention video ideas"
-            )
-        )
-    )
-
     private val contentPackSchema = Schema.obj(
         properties = mapOf(
             "title" to Schema.string(description = "Short catchy project title (max 80 chars)"),
@@ -57,24 +45,37 @@ class CreatorAiRepository(
                 description = "3 scroll-stopping opening hooks for the first 3 seconds"
             ),
             "scriptText" to Schema.string(
-                description = "Teleprompter-ready spoken script broken into short, natural punchy sentences"
+                description = "Teleprompter and voiceover-ready spoken script broken into natural sentences"
+            ),
+            "scenes" to Schema.array(
+                items = Schema.obj(
+                    properties = mapOf(
+                        "sceneNumber" to Schema.integer(description = "1-based scene number"),
+                        "timing" to Schema.string(description = "Timestamp span like 00:00-00:04"),
+                        "cameraMove" to Schema.string(description = "One of ZOOM_IN, ZOOM_OUT, PAN_LEFT, PAN_RIGHT, DRIFT_UP, PULSE_DRAMATIC"),
+                        "spokenLine" to Schema.string(description = "Spoken voiceover line for this scene in target language"),
+                        "imagePrompt" to Schema.string(description = "Detailed English text-to-image prompt with character and style anchor"),
+                        "motionPrompt" to Schema.string(description = "6-layer English Image-to-Video motion prompt describing camera, action, environment, lighting, pacing, and audio cues")
+                    )
+                ),
+                description = "5 cohesive scene cards containing imagePrompt, spokenLine, and motionPrompt"
             ),
             "shotList" to Schema.array(
                 items = Schema.string(),
-                description = "5-8 scene-by-scene cues formatted as '00:00-00:04 | Framing | Action & B-roll'"
+                description = "5 concise shot summary cues"
             ),
             "caption" to Schema.string(
-                description = "Ready-to-post social caption with a clear call to action"
+                description = "Ready-to-post social caption with CTA"
             ),
             "hashtags" to Schema.array(
                 items = Schema.string(),
                 description = "6-10 relevant hashtags starting with #"
             ),
             "coverPrompt" to Schema.string(
-                description = "Detailed visual prompt for generating a high-CTR thumbnail or cover image (no text overlays)"
+                description = "Detailed English cover/thumbnail visual prompt (no text overlays)"
             ),
             "editingNotes" to Schema.string(
-                description = "Concise montage guide: cut pacing, zoom moments, text overlays, and audio/SFX cues"
+                description = "Concise montage guide: cut pacing, zoom moments, text overlays, and SFX cues"
             )
         )
     )
@@ -89,13 +90,14 @@ class CreatorAiRepository(
         )
     )
 
-    private val ideaModel by lazy {
+    /**
+     * Stage 1 model uses Google Search grounding so ideas reflect real-time viral trends
+     * across Facebook, TikTok, and Instagram globally.
+     */
+    private val socialTrendSearchModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.8-flash",
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = ideaListSchema
-            }
+            tools = listOf(Tool.googleSearch())
         )
     }
 
@@ -125,6 +127,10 @@ class CreatorAiRepository(
         )
     }
 
+    /**
+     * Stage 1: Searches worldwide for 5 currently viral ideas scoped strictly to
+     * Facebook, TikTok, and Instagram using Google Search grounding when available.
+     */
     suspend fun generateContentIdeas(
         niche: String,
         audience: String,
@@ -132,31 +138,41 @@ class CreatorAiRepository(
         language: String
     ): List<ContentIdea> = withTimeout(60_000L) {
         val config = settingsStore.getConfig(AiWorkflowStep.IDEA_GEN)
-        val systemPrompt = "You are a viral content strategist. Always respond with valid JSON matching: " +
-            "{\"ideas\":[{\"title\":\"\",\"hookPreview\":\"\",\"angle\":\"\",\"whyItWorks\":\"\",\"estimatedDuration\":\"\"}]}."
-        val userPrompt = """
-            Generate 5 distinct, high-performing video ideas for a creator.
-            Niche / Theme: $niche
-            Target Audience: ${audience.ifBlank { "General social media viewers" }}
-            Platform: $platform
-            Language for title, hookPreview, angle, whyItWorks: $language
-            
-            Make each idea practical, specific, and scroll-stopping so the creator can immediately turn one into a full production pack.
-        """.trimIndent()
+        val systemPrompt = "You are a Global Social Media Viral Trend Hunter researching Facebook, TikTok, and Instagram only. Always output valid JSON matching {\"ideas\":[{\"title\":\"\",\"sourcePlatform\":\"\",\"trendSignal\":\"\",\"hookPreview\":\"\",\"angle\":\"\",\"whyItWorks\":\"\",\"estimatedDuration\":\"\"}]}."
+        val userPrompt = CategoryMegaPrompts.buildSocialViralSearchPrompt(
+            keywordOrIdea = niche,
+            audience = audience,
+            language = language
+        )
 
-        val rawJson = if (config.provider == AiProvider.BUILTIN_FIREBASE) {
-            ideaModel.generateContent(userPrompt).text
-                ?: throw IllegalStateException("AI returned an empty idea list.")
+        var groundingSources: List<GroundingSource> = emptyList()
+        val rawResponse = if (config.provider == AiProvider.BUILTIN_FIREBASE) {
+            val response = socialTrendSearchModel.generateContent("$systemPrompt\n\n$userPrompt")
+            val chunks = response.candidates.firstOrNull()?.groundingMetadata?.groundingChunks.orEmpty()
+            groundingSources = chunks.mapNotNull { chunk ->
+                val web = chunk.web ?: return@mapNotNull null
+                val uri = web.uri?.trim().orEmpty()
+                if (uri.startsWith("https://") || uri.startsWith("http://")) {
+                    GroundingSource(
+                        title = web.title?.trim().orEmpty().ifBlank { "Web Trend Source" },
+                        url = uri
+                    )
+                } else {
+                    null
+                }
+            }.distinctBy { it.url }.take(5)
+            response.text ?: throw IllegalStateException("AI returned an empty viral trend list.")
         } else {
             externalClient.generateText(
                 config = config,
                 systemPrompt = systemPrompt,
                 userPrompt = userPrompt,
-                expectJson = true
+                expectJson = true,
+                enableGoogleSearch = config.provider == AiProvider.GEMINI_API
             )
         }
 
-        val json = JSONObject(rawJson)
+        val json = extractJsonObject(rawResponse)
         val arr = json.optJSONArray("ideas")
             ?: throw IllegalStateException("AI response missing 'ideas' list.")
         buildList {
@@ -164,49 +180,54 @@ class CreatorAiRepository(
                 val obj = arr.optJSONObject(i) ?: continue
                 val title = obj.optString("title").trim()
                 if (title.isNotEmpty()) {
+                    val rawPlat = obj.optString("sourcePlatform").trim()
+                    val normalizedPlatform = when {
+                        rawPlat.contains("facebook", ignoreCase = true) -> "Facebook"
+                        rawPlat.contains("instagram", ignoreCase = true) -> "Instagram"
+                        rawPlat.contains("tiktok", ignoreCase = true) -> "TikTok"
+                        platform.contains("instagram", ignoreCase = true) -> "Instagram"
+                        else -> "TikTok"
+                    }
                     add(
                         ContentIdea(
                             title = title,
                             hookPreview = obj.optString("hookPreview").trim(),
                             angle = obj.optString("angle").trim(),
                             whyItWorks = obj.optString("whyItWorks").trim(),
-                            estimatedDuration = obj.optString("estimatedDuration").ifBlank { "60s" }
+                            estimatedDuration = obj.optString("estimatedDuration").ifBlank { "45s" },
+                            sourcePlatform = normalizedPlatform,
+                            trendSignal = obj.optString("trendSignal").trim(),
+                            sources = if (i == 0) groundingSources else emptyList()
                         )
                     )
                 }
             }
-        }
+        }.take(5)
     }
 
+    /**
+     * Stage 2: Runs the category-specific 2026 Mega-Prompt (Story / Facts / Series / Cartoon)
+     * to generate structured Image Prompts, Spoken Script, and 6-layer Motion Prompts.
+     */
     suspend fun generateFullContentPack(
         topic: String,
+        category: ContentCategory,
         platform: String,
-        tone: String,
         targetDuration: String,
         language: String
     ): GeneratedContentPack = withTimeout(60_000L) {
         val config = settingsStore.getConfig(AiWorkflowStep.SCRIPT_HOOKS)
-        val systemPrompt = "You are an elite video producer. Always respond with valid JSON containing keys: " +
-            "title (string), hooks (array of 3 strings), scriptText (string), shotList (array of strings), " +
-            "caption (string), hashtags (array of strings), coverPrompt (string), editingNotes (string)."
-        val userPrompt = """
-            Create a complete, ready-to-shoot production pack so the creator doesn't need multiple websites or hours of planning.
-            
-            Topic / Idea: $topic
-            Platform: $platform
-            Tone / Energy: $tone
-            Target Duration: $targetDuration
-            Language for hooks, script, and caption: $language
-            
-            Requirements:
-            - Write spoken lines naturally in $language so the creator can read them straight from a teleprompter.
-            - Hooks must grab attention in under 3 seconds.
-            - Shot list must give clear framing + B-roll + cut timing.
-            - Editing notes must give practical montage cut frequency, zoom-in beats, on-screen text cues, and SFX ideas.
-            - Cover prompt must be in English, vivid and visual, with zero text inside the image description.
-        """.trimIndent()
+        val systemPrompt = "You are an elite 2026 AI Showrunner & Prompt Engineer. Always return valid JSON containing keys: " +
+            "title, hooks (array of 3), scriptText, scenes (array of 5 objects with sceneNumber, timing, cameraMove, spokenLine, imagePrompt, motionPrompt), shotList (array), caption, hashtags (array), coverPrompt, editingNotes."
+        val userPrompt = CategoryMegaPrompts.buildCategoryMegaPrompt(
+            category = category,
+            topic = topic,
+            platform = platform,
+            targetDuration = targetDuration,
+            language = language
+        )
 
-        val rawJson = if (config.provider == AiProvider.BUILTIN_FIREBASE) {
+        val rawResponse = if (config.provider == AiProvider.BUILTIN_FIREBASE) {
             packModel.generateContent(userPrompt).text
                 ?: throw IllegalStateException("AI returned an empty response.")
         } else {
@@ -218,20 +239,71 @@ class CreatorAiRepository(
             )
         }
 
-        val json = JSONObject(rawJson)
+        val json = extractJsonObject(rawResponse)
         val hooks = jsonArrayToList(json.optJSONArray("hooks"))
-        val shotList = jsonArrayToList(json.optJSONArray("shotList"))
+        val parsedScenes = buildList {
+            val scenesArr = json.optJSONArray("scenes")
+            if (scenesArr != null) {
+                for (i in 0 until scenesArr.length()) {
+                    val obj = scenesArr.optJSONObject(i) ?: continue
+                    val imagePrompt = obj.optString("imagePrompt").trim()
+                    val spokenLine = obj.optString("spokenLine").trim()
+                    val motionPrompt = obj.optString("motionPrompt").trim()
+                    if (imagePrompt.isNotEmpty() || spokenLine.isNotEmpty()) {
+                        val safeMotion = motionPrompt.ifBlank {
+                            "Slow cinematic push-in camera movement with natural lighting drift and atmospheric depth"
+                        }
+                        val moveStr = obj.optString("cameraMove").trim()
+                        val move = if (moveStr.isNotBlank()) {
+                            CameraMotionType.fromRaw(moveStr)
+                        } else {
+                            CameraMotionType.fromMotionPrompt(safeMotion)
+                        }
+                        add(
+                            ProductionScene(
+                                sceneNumber = obj.optInt("sceneNumber", i + 1),
+                                timing = obj.optString("timing").ifBlank { "00:${"%02d".format(i * 4)}-00:${"%02d".format((i + 1) * 4)}" },
+                                cameraMove = move,
+                                spokenLine = spokenLine,
+                                imagePrompt = imagePrompt.ifBlank { topic },
+                                motionPrompt = safeMotion
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val fallbackShotList = jsonArrayToList(json.optJSONArray("shotList"))
+        val finalScenes = parsedScenes.ifEmpty {
+            fallbackShotList.mapIndexed { idx, line ->
+                ProductionScene.decodeFromShotLine(line, idx)
+            }
+        }
+        val encodedShotList = if (finalScenes.isNotEmpty()) {
+            finalScenes.map { it.encodeToShotLine() }
+        } else {
+            fallbackShotList
+        }
+
+        val combinedScript = json.optString("scriptText").trim().ifBlank {
+            finalScenes.joinToString("\n") { it.spokenLine }.trim()
+        }
         val hashtags = jsonArrayToList(json.optJSONArray("hashtags"))
             .map { if (it.startsWith("#")) it else "#$it" }
 
         GeneratedContentPack(
             title = json.optString("title").ifBlank { topic.take(60) },
+            category = category,
             hooks = hooks,
-            scriptText = json.optString("scriptText"),
-            shotList = shotList,
+            scriptText = combinedScript,
+            shotList = encodedShotList,
+            scenes = finalScenes,
             caption = json.optString("caption"),
             hashtags = hashtags,
-            coverPrompt = json.optString("coverPrompt"),
+            coverPrompt = json.optString("coverPrompt").ifBlank {
+                finalScenes.firstOrNull()?.imagePrompt.orEmpty()
+            },
             editingNotes = json.optString("editingNotes")
         )
     }
@@ -242,7 +314,7 @@ class CreatorAiRepository(
         language: String
     ): Flow<String> {
         val config = settingsStore.getConfig(AiWorkflowStep.SCRIPT_HOOKS)
-        val systemPrompt = "You are a script editor for video creators. Keep lines short and natural for a live teleprompter. Return ONLY the updated spoken script without markdown."
+        val systemPrompt = "You are a script editor for video creators. Keep lines short and natural for a live teleprompter & voiceover. Return ONLY the updated spoken script without markdown."
         val userPrompt = """
             Instruction: $instruction
             Target Language: $language
@@ -306,7 +378,7 @@ class CreatorAiRepository(
         aspect: CoverAspect
     ): Bitmap = withTimeout(60_000L) {
         val config = settingsStore.getConfig(AiWorkflowStep.COVER_ART)
-        val fullPrompt = "$promptText. Style: $styleLabel, high-contrast studio lighting, crisp focal subject, vibrant creator thumbnail aesthetic, clean composition, no text or watermarks."
+        val fullPrompt = "$promptText. Style: $styleLabel, high-contrast studio lighting, crisp focal subject, vibrant creator aesthetic, clean composition, no text or watermarks."
 
         if (config.provider == AiProvider.BUILTIN_FIREBASE) {
             val genConfig = generationConfig {
@@ -326,7 +398,7 @@ class CreatorAiRepository(
                 ?.firstOrNull()
 
             imagePart?.image
-                ?: throw IllegalStateException("No cover image was returned by the model.")
+                ?: throw IllegalStateException("No image was returned by the model.")
         } else {
             externalClient.generateImage(
                 config = config,
@@ -364,11 +436,34 @@ class CreatorAiRepository(
             )
         }
 
-        val json = JSONObject(rawJson)
+        val json = extractJsonObject(rawJson)
         val caption = json.optString("caption").trim()
         val hashtags = jsonArrayToList(json.optJSONArray("hashtags"))
             .map { if (it.startsWith("#")) it else "#$it" }
         caption to hashtags
+    }
+
+    private fun extractJsonObject(raw: String): JSONObject {
+        val trimmed = raw.trim()
+        val withoutFences = if (trimmed.startsWith("```")) {
+            val firstNl = trimmed.indexOf('\n')
+            val lastFence = trimmed.lastIndexOf("```")
+            if (firstNl != -1 && lastFence > firstNl) {
+                trimmed.substring(firstNl + 1, lastFence).trim()
+            } else {
+                trimmed
+            }
+        } else {
+            trimmed
+        }
+        val startIdx = withoutFences.indexOf('{')
+        val endIdx = withoutFences.lastIndexOf('}')
+        val candidate = if (startIdx != -1 && endIdx > startIdx) {
+            withoutFences.substring(startIdx, endIdx + 1)
+        } else {
+            withoutFences
+        }
+        return JSONObject(candidate)
     }
 
     private fun jsonArrayToList(arr: org.json.JSONArray?): List<String> = buildList {
