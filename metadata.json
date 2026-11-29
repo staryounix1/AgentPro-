@@ -1,0 +1,6 @@
+{
+  "name": "ClipAgent",
+  "description": "All-in-one AI content creation studio combining scriptwriting, hooks, captions, storyboard planning, cover art generation, and video montage tools in one Android app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,104 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStatus(status) {
+      return status in ['IDEA', 'SCRIPTED', 'FILMED', 'EDITED', 'READY'];
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list &&
+             listVal.size() <= maxLen &&
+             (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidProject(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 500 &&
+             data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 40 &&
+             data.tone is string && data.tone.size() >= 1 && data.tone.size() <= 40 &&
+             data.targetDuration is string && data.targetDuration.size() >= 1 && data.targetDuration.size() <= 20 &&
+             data.language is string && data.language.size() >= 1 && data.language.size() <= 40 &&
+             data.status is string && isValidStatus(data.status) &&
+             isValidStringList(data.hooks, 10) &&
+             data.selectedHook is string && data.selectedHook.size() <= 300 &&
+             data.scriptText is string && data.scriptText.size() <= 12000 &&
+             isValidStringList(data.shotList, 25) &&
+             data.caption is string && data.caption.size() <= 3000 &&
+             isValidStringList(data.hashtags, 30) &&
+             data.coverPrompt is string && data.coverPrompt.size() <= 1000 &&
+             data.editingNotes is string && data.editingNotes.size() <= 5000 &&
+             data.checklistMask is int && data.checklistMask >= 0 && data.checklistMask <= 31;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isOwner(userId) && isValidId(projectId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'topic', 'platform', 'tone',
+                         'targetDuration', 'language', 'status', 'hooks',
+                         'selectedHook', 'scriptText', 'shotList', 'caption',
+                         'hashtags', 'coverPrompt', 'editingNotes', 'checklistMask',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'topic', 'platform', 'tone',
+                         'targetDuration', 'language', 'status', 'hooks',
+                         'selectedHook', 'scriptText', 'shotList', 'caption',
+                         'hashtags', 'coverPrompt', 'editingNotes', 'checklistMask',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidProject(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(projectId) &&
+                       isValidProject(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'topic', 'platform', 'tone', 'targetDuration',
+                         'language', 'status', 'hooks', 'selectedHook', 'scriptText',
+                         'shotList', 'caption', 'hashtags', 'coverPrompt',
+                         'editingNotes', 'checklistMask', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+  }
+}

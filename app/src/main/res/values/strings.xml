@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">ClipAgent</string>
+    <string name="tagline">Script, film, cut &amp; cover in one studio</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="sign_in_with_email">Sign In with Email</string>
+    <string name="create_account">Create Account</string>
+    <string name="forgot_password">Forgot password?</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_studio">Studio</string>
+    <string name="nav_script">Script</string>
+    <string name="nav_montage">Montage</string>
+    <string name="nav_publish">Cover Kit</string>
+    <string name="nav_apis">APIs</string>
+    <string name="action_new_pack">New AI Pack</string>
+    <string name="action_generate_ideas">Generate Ideas</string>
+    <string name="action_generate_pack">Generate Full Pack</string>
+    <string name="action_teleprompter">Teleprompter</string>
+    <string name="action_pick_clips">Pick Clips</string>
+    <string name="action_export_mp4">Export MP4</string>
+    <string name="action_generate_cover">Generate Cover</string>
+    <string name="action_save_gallery">Save</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy">Copy</string>
+    <string name="cd_hero_banner">ClipAgent creator studio desk illustration</string>
+    <string name="cd_empty_projects">Empty studio projects illustration</string>
+    <string name="cd_generated_cover">AI generated thumbnail cover artwork</string>
+    <string name="cd_move_clip_up">Move clip earlier</string>
+    <string name="cd_move_clip_down">Move clip later</string>
+    <string name="cd_remove_clip">Remove clip</string>
+    <string name="cd_close_teleprompter">Exit teleprompter</string>
+</resources>

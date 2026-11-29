@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "ContentProject": {
+      "title": "ContentProject",
+      "description": "An end-to-end creator production pack containing hooks, script, shot list, caption, hashtags, cover prompt, montage plan, and progress checklist.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the project owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Project title."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Original creator topic or prompt."
+        },
+        "platform": {
+          "type": "string",
+          "description": "Target social platform (e.g., TikTok / Reels, YouTube Shorts, YouTube Long)."
+        },
+        "tone": {
+          "type": "string",
+          "description": "Delivery style or tone."
+        },
+        "targetDuration": {
+          "type": "string",
+          "description": "Target video length."
+        },
+        "language": {
+          "type": "string",
+          "description": "Content language (e.g., Darija / Arabic, English, French)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IDEA", "SCRIPTED", "FILMED", "EDITED", "READY"],
+          "description": "Production workflow stage."
+        },
+        "hooks": {
+          "type": "array",
+          "description": "Generated viral opening hooks (max 10)."
+        },
+        "selectedHook": {
+          "type": "string",
+          "description": "Active selected opening hook."
+        },
+        "scriptText": {
+          "type": "string",
+          "description": "Full teleprompter-ready video script."
+        },
+        "shotList": {
+          "type": "array",
+          "description": "Ordered scene-by-scene shot cues (max 25)."
+        },
+        "caption": {
+          "type": "string",
+          "description": "Ready-to-publish social post caption."
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Targeted hashtags (max 30)."
+        },
+        "coverPrompt": {
+          "type": "string",
+          "description": "Visual prompt for thumbnail or cover image generation."
+        },
+        "editingNotes": {
+          "type": "string",
+          "description": "AI montage pacing, cut timestamps, and audio/SFX notes."
+        },
+        "checklistMask": {
+          "type": "integer",
+          "description": "Bitmask (0-31) tracking the 5 production checklist steps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on mutation via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "topic",
+        "platform",
+        "tone",
+        "targetDuration",
+        "language",
+        "status",
+        "hooks",
+        "selectedHook",
+        "scriptText",
+        "shotList",
+        "caption",
+        "hashtags",
+        "coverPrompt",
+        "editingNotes",
+        "checklistMask",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/ContentProject"
+      },
+      "description": "User-owned content creation studio projects."
+    }
+  }
+}
